@@ -45,12 +45,13 @@
 - 实时模型桥接 + 模拟端点，帧从采集到"模型"收到约 0.5 秒（每秒 2 帧时）；
 - 两个官方 SDK 上踩到的限制写在 docs/sdk-feedback.md，以后可以反馈给 SDK 维护者；
 - 本机 TURN 服务器（cmd/dev-turn）验证了"只走中继"模式：浏览器选中的是中继候选，不开这个模式时浏览器用的是页面没法过滤的对端反射候选；
-- 录了 19 秒的演示视频（docs/media/demo.webm，`npm run record-demo` 可重录），不涉及模型调用。
+- 录了 19 秒的演示视频（docs/media/demo.webm，`npm run record-demo` 可重录），不涉及模型调用；
+- 在官方 TS SDK 的本地克隆（typescript-sdk，分支 ext-live-experimental）里做了"SDK 内的实现"：照 ext/skills 加了 `ext/live`，顺带修了 SDK 把工具抛的 -32021 吞成 isError 的问题（三行，Go SDK 本来就对）；服务端包全部 730 个测试通过。没有推送，补丁存在 sdk-patches/。
 
 **还没做的**：
 - 需要 key：对真实 Claude 和 Gemini Live 接口的调用，以及"模型实时看画面"的演示视频；
 - 网关、录像、MoQ、trickle ICE；
-- 把 TS 实现提成官方 TS SDK 的分支或 PR（现在是 SDK 旁边的独立包），这一步要对外，等你决定；
+- 把 SDK 补丁提成 PR：-32021 那三行修复可以单独提（是规范要求、改动小），ext/live 要等扩展进了官方实验阶段再说；都是对外动作，等你决定；
 - 公开仓库、发包、去 Discord（需要你点头）。
 
 ## 终点：什么叫"能给他们看"

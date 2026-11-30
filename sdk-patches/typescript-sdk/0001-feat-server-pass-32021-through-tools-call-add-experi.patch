@@ -1,0 +1,572 @@
+From 021e8adbdef942ad406d8df9e1c3926864656725 Mon Sep 17 00:00:00 2001
+From: yophon <1194944021@qq.com>
+Date: Mon, 30 Nov 2026 21:54:58 +0800
+Subject: [PATCH] feat(server): pass -32021 through tools/call; add
+ experimental ext/live
+
+A MissingRequiredClientCapabilityError thrown by a tool is now returned
+as the -32021 protocol error the 2026-07-28 spec defines, instead of an
+isError result, as the Go SDK already does. Other tool errors are still
+wrapped.
+
+Add @modelcontextprotocol/server/ext/live, the server side of the
+third-party live sessions extension (io.github.yophon/live), shaped like
+ext/skills (id + attach(mcp)). Local experiment, not proposed upstream.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .changeset/ext-live-experimental.md           |   5 +
+ packages/server/package.json                  |  10 ++
+ packages/server/src/ext/live/extension.ts     | 161 ++++++++++++++++++
+ packages/server/src/ext/live/index.ts         |  22 +++
+ packages/server/src/ext/live/types.ts         | 100 +++++++++++
+ packages/server/src/server/mcp.ts             |   6 +-
+ packages/server/test/ext/live/live.test.ts    | 133 +++++++++++++++
+ .../test/server/toolMissingCapability.test.ts |  26 +++
+ packages/server/tsdown.config.ts              |   3 +-
+ 9 files changed, 464 insertions(+), 2 deletions(-)
+ create mode 100644 .changeset/ext-live-experimental.md
+ create mode 100644 packages/server/src/ext/live/extension.ts
+ create mode 100644 packages/server/src/ext/live/index.ts
+ create mode 100644 packages/server/src/ext/live/types.ts
+ create mode 100644 packages/server/test/ext/live/live.test.ts
+ create mode 100644 packages/server/test/server/toolMissingCapability.test.ts
+
+diff --git a/.changeset/ext-live-experimental.md b/.changeset/ext-live-experimental.md
+new file mode 100644
+index 0000000..f0eab2f
+--- /dev/null
++++ b/.changeset/ext-live-experimental.md
+@@ -0,0 +1,5 @@
++---
++'@modelcontextprotocol/server': minor
++---
++
++Return a `MissingRequiredClientCapabilityError` thrown by a tool as a `-32021` protocol error instead of an `isError` result, as the 2026-07-28 spec requires. Add `@modelcontextprotocol/server/ext/live`, an experimental server side for the third-party live sessions extension (`io.github.yophon/live`).
+diff --git a/packages/server/package.json b/packages/server/package.json
+index 8682d53..4284add 100644
+--- a/packages/server/package.json
++++ b/packages/server/package.json
+@@ -50,6 +50,16 @@
+                 "default": "./dist/ext/skills/index.cjs"
+             }
+         },
++        "./ext/live": {
++            "import": {
++                "types": "./dist/ext/live/index.d.mts",
++                "default": "./dist/ext/live/index.mjs"
++            },
++            "require": {
++                "types": "./dist/ext/live/index.d.cts",
++                "default": "./dist/ext/live/index.cjs"
++            }
++        },
+         "./ext/skills/node": {
+             "import": {
+                 "types": "./dist/ext/skills/node.d.mts",
+diff --git a/packages/server/src/ext/live/extension.ts b/packages/server/src/ext/live/extension.ts
+new file mode 100644
+index 0000000..bcc5607
+--- /dev/null
++++ b/packages/server/src/ext/live/extension.ts
+@@ -0,0 +1,161 @@
++import type { ServerContext } from '@modelcontextprotocol/core-internal';
++import { CLIENT_CAPABILITIES_META_KEY, MissingRequiredClientCapabilityError } from '@modelcontextprotocol/core-internal';
++
++import type { McpServer } from '../../server/mcp';
++import type {
++    LiveClientSettings,
++    LiveExtensionOptions,
++    LiveRequest,
++    LiveTarget,
++    LiveToolConfig,
++    LiveTrack,
++    LiveTrackCapability
++} from './types';
++import { LIVE_EXTENSION_ID } from './types';
++
++const PARAMS = new Set(['maxFps', 'maxWidth', 'maxHeight', 'maxBitrate', 'sampleRate', 'channels']);
++
++/** Reads the client's settings for the extension from a request's capabilities envelope. */
++export function liveClientSettings(envelope: Record<string, unknown> | undefined): LiveClientSettings | undefined {
++    const caps = envelope?.[CLIENT_CAPABILITIES_META_KEY] as { extensions?: Record<string, unknown> } | undefined;
++    const raw = caps?.extensions?.[LIVE_EXTENSION_ID] as Partial<LiveClientSettings> | undefined;
++    if (raw === undefined || raw === null || typeof raw !== 'object') return undefined;
++    return {
++        transports: Array.isArray(raw.transports) ? raw.transports : [],
++        directions: Array.isArray(raw.directions) && raw.directions.length > 0 ? raw.directions : ['receive'],
++        kinds: Array.isArray(raw.kinds) ? raw.kinds : undefined
++    };
++}
++
++/** Grants the tracks the client can handle and asked for, each parameter at the smaller ceiling. */
++export function grantLiveTracks(caps: LiveTrackCapability[], client: LiveClientSettings, request?: LiveRequest): LiveTrack[] {
++    const wanted = request?.tracks ?? [];
++    const used = wanted.map(() => false);
++    const out: LiveTrack[] = [];
++    for (const cap of caps) {
++        if (client.kinds && !client.kinds.includes(cap.kind)) continue;
++        if (!(client.directions ?? ['receive']).includes(cap.direction)) continue;
++        let match: Record<string, unknown> | undefined;
++        if (wanted.length > 0) {
++            const i = wanted.findIndex((w, j) => !used[j] && w.kind === cap.kind && (w.direction ?? 'receive') === cap.direction);
++            if (i === -1) continue;
++            used[i] = true;
++            match = wanted[i] as unknown as Record<string, unknown>;
++        }
++        const granted: Record<string, number> = {};
++        for (const [name, max] of Object.entries(cap.max ?? {})) {
++            const want = match !== undefined && PARAMS.has(name) ? match[name] : undefined;
++            granted[name] = typeof want === 'number' && want > 0 && want < max ? want : max;
++        }
++        out.push({
++            id: cap.id,
++            kind: cap.kind,
++            direction: cap.direction,
++            reliable: cap.reliable ?? false,
++            ...(cap.label === undefined ? {} : { label: cap.label }),
++            ...(Object.keys(granted).length > 0 ? { granted } : {})
++        });
++    }
++    return out;
++}
++
++/** Transport types to offer: WHEP for receive-only sessions, WHIP when the client sends a track. */
++export function chooseLiveTransports(
++    server: string[],
++    client: LiveClientSettings,
++    request: LiveRequest | undefined,
++    hasSend: boolean
++): string[] {
++    const fits = (t: string) => server.includes(t) && client.transports.includes(t) && t === (hasSend ? 'whip' : 'whep');
++    const order = request?.transports?.length ? request.transports : server;
++    return [...new Set(order.filter(t => fits(t)))];
++}
++
++function errorResult(text: string) {
++    return { isError: true, content: [{ type: 'text' as const, text }] };
++}
++
++/**
++ * The live sessions extension (third-party, experimental): tools that return a live target, a set
++ * of timed media and text tracks carried out of band over WebRTC (WHEP or WHIP). The SDK negotiates
++ * the session; a {@linkcode LiveBackend} opens it on a media endpoint.
++ */
++export class LiveExtension {
++    readonly id = LIVE_EXTENSION_ID;
++    readonly #options: Required<LiveExtensionOptions>;
++
++    constructor(options: LiveExtensionOptions) {
++        this.#options = { transports: ['whep', 'whip'], maxSessions: 4, defaultTtlMs: 10 * 60_000, ...options };
++    }
++
++    /**
++     * Declares the extension on `mcp`. Must run before connecting.
++     *
++     * @experimental How an extension is wired to a server may change in a minor release.
++     */
++    attach(mcp: McpServer): void {
++        mcp.server.registerCapabilities({
++            extensions: { [LIVE_EXTENSION_ID]: { transports: this.#options.transports, maxSessions: this.#options.maxSessions } }
++        });
++    }
++
++    /** Registers a tool that opens a live session, annotated in its `_meta`. */
++    registerLiveTool(mcp: McpServer, name: string, config: LiveToolConfig) {
++        const annotation = { tracks: config.tracks.map(t => ({ kind: t.kind, direction: t.direction })), only: true };
++        return mcp.registerTool(
++            name,
++            { title: config.title, description: config.description, _meta: { [LIVE_EXTENSION_ID]: annotation } },
++            async ctx => this.#open(config, ctx)
++        );
++    }
++
++    async #open(config: LiveToolConfig, ctx: ServerContext) {
++        const client = liveClientSettings(ctx.mcpReq.envelope as Record<string, unknown> | undefined);
++        if (client === undefined) {
++            throw new MissingRequiredClientCapabilityError(
++                { requiredCapabilities: { extensions: { [LIVE_EXTENSION_ID]: {} } } },
++                `Tool requires the ${LIVE_EXTENSION_ID} extension`
++            );
++        }
++        const request = (ctx.mcpReq._meta?.[LIVE_EXTENSION_ID] as { request?: LiveRequest } | undefined)?.request;
++        const tracks = grantLiveTracks(config.tracks, client, request).map(t => evenVideoSize(t));
++        if (tracks.length === 0) return errorResult('Cannot open a live session: no track the client can handle.');
++        const transports = chooseLiveTransports(
++            this.#options.transports,
++            client,
++            request,
++            tracks.some(t => t.direction === 'send')
++        );
++        if (transports.length === 0) return errorResult('Cannot open a live session: no transport type in common with the client.');
++        const maxDuration = request?.maxDurationMs;
++        const ttlMs =
++            maxDuration !== undefined && maxDuration > 0 ? Math.min(this.#options.defaultTtlMs, maxDuration) : this.#options.defaultTtlMs;
++        const sources = new Map(config.tracks.map(t => [t.id, t.source]));
++        const target: LiveTarget = await this.#options.backend.open({
++            bindings: tracks.map(track => ({ track, source: sources.get(track.id) ?? '' })),
++            transports,
++            ttlMs,
++            description: `Live session: ${config.summary}`
++        });
++        return {
++            content: [
++                {
++                    type: 'text' as const,
++                    text: `Live session ${target.sessionId} opened with ${config.summary}. It ends at ${target.expiresAt}.`
++                }
++            ],
++            _meta: { [LIVE_EXTENSION_ID]: { sessions: [target] } }
++        };
++    }
++}
++
++/** Encoders need even sizes; report the sizes actually used. */
++function evenVideoSize(track: LiveTrack): LiveTrack {
++    if (track.kind !== 'video' || track.granted === undefined) return track;
++    const granted = { ...track.granted };
++    for (const name of ['maxWidth', 'maxHeight']) {
++        const value = granted[name];
++        if (value !== undefined) granted[name] = Math.max(64, value - (value % 2));
++    }
++    return { ...track, granted };
++}
+diff --git a/packages/server/src/ext/live/index.ts b/packages/server/src/ext/live/index.ts
+new file mode 100644
+index 0000000..5589e93
+--- /dev/null
++++ b/packages/server/src/ext/live/index.ts
+@@ -0,0 +1,22 @@
++// @modelcontextprotocol/server/ext/live
++//
++// Server side of the third-party live sessions extension (io.github.yophon/live), experimental.
++// Draft specification: https://github.com/yophon/mcp-ext-live/blob/main/specification/draft/live.md
++
++export { chooseLiveTransports, grantLiveTracks, liveClientSettings, LiveExtension } from './extension';
++export type {
++    LiveBackend,
++    LiveClientSettings,
++    LiveDirection,
++    LiveExtensionOptions,
++    LiveRequest,
++    LiveSessionSpec,
++    LiveTarget,
++    LiveToolConfig,
++    LiveTrack,
++    LiveTrackCapability,
++    LiveTrackKind,
++    LiveTrackRequest,
++    LiveTransportOffer
++} from './types';
++export { LIVE_EXTENSION_ID } from './types';
+diff --git a/packages/server/src/ext/live/types.ts b/packages/server/src/ext/live/types.ts
+new file mode 100644
+index 0000000..2e31a15
+--- /dev/null
++++ b/packages/server/src/ext/live/types.ts
+@@ -0,0 +1,100 @@
++/** The extension identifier. */
++export const LIVE_EXTENSION_ID = 'io.github.yophon/live';
++
++export type LiveTrackKind = 'video' | 'audio' | 'text' | 'data';
++export type LiveDirection = 'receive' | 'send';
++
++/** Settings a client declares under the extension identifier. */
++export interface LiveClientSettings {
++    transports: string[];
++    directions?: LiveDirection[];
++    kinds?: LiveTrackKind[];
++}
++
++/** One track a client asks for; numeric fields are ceilings. */
++export interface LiveTrackRequest {
++    kind: LiveTrackKind;
++    direction?: LiveDirection;
++    maxFps?: number;
++    maxWidth?: number;
++    maxHeight?: number;
++    maxBitrate?: number;
++    sampleRate?: number;
++    channels?: number;
++}
++
++/** The live request a client puts in a `tools/call` request's `_meta`. */
++export interface LiveRequest {
++    tracks?: LiveTrackRequest[];
++    transports?: string[];
++    maxDurationMs?: number;
++}
++
++/** A track of an open session, as granted. */
++export interface LiveTrack {
++    id: string;
++    kind: LiveTrackKind;
++    direction: LiveDirection;
++    reliable: boolean;
++    granted?: Record<string, number>;
++    label?: string;
++}
++
++export interface LiveTransportOffer {
++    type: string;
++    url?: string;
++    path?: string;
++    headers?: Record<string, string>;
++    credentials: 'omit' | 'include';
++    iceServers?: { urls: string[]; username?: string; credential?: string }[];
++}
++
++/** A live target, returned in a tool result's `_meta`. */
++export interface LiveTarget {
++    sessionId: string;
++    expiresAt: string;
++    tracks: LiveTrack[];
++    transports: LiveTransportOffer[];
++}
++
++/** What a server can provide for one track; `max` holds its ceilings, such as `maxFps`. */
++export interface LiveTrackCapability {
++    id: string;
++    kind: LiveTrackKind;
++    direction: LiveDirection;
++    reliable?: boolean;
++    label?: string;
++    max?: Record<string, number>;
++    /** Which media source feeds the track, passed to the backend. */
++    source: string;
++}
++
++/** A session the backend is asked to open. */
++export interface LiveSessionSpec {
++    bindings: { track: LiveTrack; source: string }[];
++    transports: string[];
++    ttlMs: number;
++    description: string;
++}
++
++/** Opens sessions on a media endpoint. The SDK carries no media itself. */
++export interface LiveBackend {
++    open(spec: LiveSessionSpec): Promise<LiveTarget>;
++}
++
++export interface LiveToolConfig {
++    title?: string;
++    description: string;
++    /** Plain words for the session, used in the result text. */
++    summary: string;
++    tracks: LiveTrackCapability[];
++}
++
++export interface LiveExtensionOptions {
++    backend: LiveBackend;
++    /** Transport types the media endpoint supports. Default `['whep', 'whip']`. */
++    transports?: string[];
++    maxSessions?: number;
++    /** Session lifetime when the request does not ask for less. Default 10 minutes. */
++    defaultTtlMs?: number;
++}
+diff --git a/packages/server/src/server/mcp.ts b/packages/server/src/server/mcp.ts
+index 3e4279e..ab5a06b 100644
+--- a/packages/server/src/server/mcp.ts
++++ b/packages/server/src/server/mcp.ts
+@@ -351,7 +351,11 @@ export class McpServer {
+                 // wrapped) so the listing and the call cannot diverge.
+                 return this.server.projectCallToolResult(completed, tool.outputSchemaJson);
+             } catch (error) {
+-                if (error instanceof ProtocolError && error.code === ProtocolErrorCode.UrlElicitationRequired) {
++                if (
++                    error instanceof ProtocolError &&
++                    (error.code === ProtocolErrorCode.UrlElicitationRequired ||
++                        error.code === ProtocolErrorCode.MissingRequiredClientCapability)
++                ) {
+                     throw error; // Return the error to the caller without wrapping in CallToolResult
+                 }
+                 return this.createToolError(error instanceof Error ? error.message : String(error));
+diff --git a/packages/server/test/ext/live/live.test.ts b/packages/server/test/ext/live/live.test.ts
+new file mode 100644
+index 0000000..e12bc67
+--- /dev/null
++++ b/packages/server/test/ext/live/live.test.ts
+@@ -0,0 +1,133 @@
++import type { JSONRPCRequest } from '@modelcontextprotocol/core-internal';
++import {
++    CLIENT_CAPABILITIES_META_KEY,
++    CLIENT_INFO_META_KEY,
++    PROTOCOL_VERSION_META_KEY,
++    ProtocolErrorCode,
++    setNegotiatedProtocolVersion
++} from '@modelcontextprotocol/core-internal';
++import { describe, expect, it } from 'vitest';
++
++import type { LiveSessionSpec, LiveTrackCapability } from '../../../src/ext/live/index';
++import { chooseLiveTransports, grantLiveTracks, LIVE_EXTENSION_ID, LiveExtension } from '../../../src/ext/live/index';
++import { invoke } from '../../../src/server/invoke';
++import { McpServer } from '../../../src/server/mcp';
++
++const MODERN = '2026-07-28';
++let nextId = 1;
++
++async function call(mcp: McpServer, method: string, params: Record<string, unknown>, extensions: Record<string, unknown> = {}) {
++    const meta = {
++        [PROTOCOL_VERSION_META_KEY]: MODERN,
++        [CLIENT_INFO_META_KEY]: { name: 'live-test-client', version: '1.0.0' },
++        [CLIENT_CAPABILITIES_META_KEY]: { extensions },
++        ...(params['_meta'] as Record<string, unknown> | undefined)
++    };
++    const message = { jsonrpc: '2.0', id: nextId++, method, params: { ...params, _meta: meta } } as JSONRPCRequest;
++    setNegotiatedProtocolVersion(mcp.server, MODERN);
++    const response = await invoke(mcp, message, { classification: { era: 'modern', revision: MODERN } });
++    return (await response.json()) as { result?: Record<string, unknown>; error?: { code: number; data?: unknown } };
++}
++
++const tracks: LiveTrackCapability[] = [
++    { id: 'screen', kind: 'video', direction: 'receive', source: 'screen', max: { maxFps: 30, maxWidth: 1920, maxHeight: 1080 } },
++    { id: 'log', kind: 'text', direction: 'receive', reliable: true, source: 'log' }
++];
++
++function setup() {
++    const opened: LiveSessionSpec[] = [];
++    const live = new LiveExtension({
++        backend: {
++            async open(spec) {
++                opened.push(spec);
++                return {
++                    sessionId: 's1',
++                    expiresAt: '2026-12-01T10:00:00Z',
++                    tracks: spec.bindings.map(b => b.track),
++                    transports: spec.transports.map(type => ({
++                        type,
++                        url: `https://media.example.com/${type}/s1`,
++                        credentials: 'omit' as const
++                    }))
++                };
++            }
++        }
++    });
++    const mcp = new McpServer({ name: 'live-test', version: '1.0.0' });
++    live.registerLiveTool(mcp, 'watch_screen', { description: 'Show the screen.', summary: 'the screen', tracks });
++    live.attach(mcp);
++    return { mcp, opened };
++}
++
++const declared = { [LIVE_EXTENSION_ID]: { transports: ['whep'] } };
++
++describe('LiveExtension', () => {
++    it('declares the extension and annotates live tools', async () => {
++        const { mcp } = setup();
++        expect(mcp.server.getCapabilities().extensions).toEqual({ [LIVE_EXTENSION_ID]: { transports: ['whep', 'whip'], maxSessions: 4 } });
++        const list = await call(mcp, 'tools/list', {}, declared);
++        const tool = (list.result?.['tools'] as Array<Record<string, unknown>>)[0];
++        expect(tool?.['_meta']).toEqual({
++            [LIVE_EXTENSION_ID]: {
++                tracks: [
++                    { kind: 'video', direction: 'receive' },
++                    { kind: 'text', direction: 'receive' }
++                ],
++                only: true
++            }
++        });
++    });
++
++    it('answers -32021 when the request did not declare the extension', async () => {
++        const { mcp, opened } = setup();
++        const reply = await call(mcp, 'tools/call', { name: 'watch_screen', arguments: {} });
++        expect(reply.error?.code).toBe(ProtocolErrorCode.MissingRequiredClientCapability);
++        expect(reply.error?.data).toEqual({ requiredCapabilities: { extensions: { [LIVE_EXTENSION_ID]: {} } } });
++        expect(opened).toHaveLength(0);
++    });
++
++    it('grants within the live request and returns the live target in _meta only', async () => {
++        const { mcp, opened } = setup();
++        const reply = await call(
++            mcp,
++            'tools/call',
++            {
++                name: 'watch_screen',
++                arguments: {},
++                _meta: {
++                    [LIVE_EXTENSION_ID]: { request: { tracks: [{ kind: 'video', maxFps: 10, maxWidth: 1281 }], maxDurationMs: 5000 } }
++                }
++            },
++            declared
++        );
++        expect(opened[0]?.ttlMs).toBe(5000);
++        expect(opened[0]?.transports).toEqual(['whep']);
++        const meta = reply.result?.['_meta'] as Record<string, { sessions: Array<{ tracks: unknown[] }> }> | undefined;
++        expect(meta?.[LIVE_EXTENSION_ID]?.sessions[0]?.tracks).toEqual([
++            { id: 'screen', kind: 'video', direction: 'receive', reliable: false, granted: { maxFps: 10, maxWidth: 1280, maxHeight: 1080 } }
++        ]);
++        expect(JSON.stringify(reply.result?.['content'])).not.toContain('media.example.com');
++    });
++
++    it('returns isError when no transport fits', async () => {
++        const { mcp } = setup();
++        const reply = await call(
++            mcp,
++            'tools/call',
++            { name: 'watch_screen', arguments: {} },
++            { [LIVE_EXTENSION_ID]: { transports: ['moq'] } }
++        );
++        expect(reply.result).toMatchObject({ isError: true });
++    });
++});
++
++describe('negotiation', () => {
++    it('respects declared kinds and directions', () => {
++        expect(grantLiveTracks(tracks, { transports: [], directions: ['receive'], kinds: ['text'] }).map(t => t.id)).toEqual(['log']);
++    });
++
++    it('chooses WHEP for receive-only sessions and WHIP with send tracks', () => {
++        expect(chooseLiveTransports(['whep', 'whip'], { transports: ['whep', 'whip'] }, undefined, false)).toEqual(['whep']);
++        expect(chooseLiveTransports(['whep', 'whip'], { transports: ['whep', 'whip'] }, undefined, true)).toEqual(['whip']);
++    });
++});
+diff --git a/packages/server/test/server/toolMissingCapability.test.ts b/packages/server/test/server/toolMissingCapability.test.ts
+new file mode 100644
+index 0000000..1153916
+--- /dev/null
++++ b/packages/server/test/server/toolMissingCapability.test.ts
+@@ -0,0 +1,26 @@
++import { MissingRequiredClientCapabilityError, ProtocolErrorCode } from '@modelcontextprotocol/core-internal';
++import { describe, expect, it } from 'vitest';
++
++import { call, newServer } from '../ext/skills/harness';
++
++describe('tools/call and MissingRequiredClientCapability', () => {
++    it('returns -32021 thrown by a tool as a protocol error, not an isError result', async () => {
++        const mcp = newServer();
++        mcp.registerTool('needs-ext', { description: 'x' }, async () => {
++            throw new MissingRequiredClientCapabilityError({ requiredCapabilities: { extensions: { 'example.com/ext': {} } } });
++        });
++        const reply = await call(mcp, 'tools/call', { name: 'needs-ext', arguments: {} });
++        expect(reply.result).toBeUndefined();
++        expect(reply.error?.code).toBe(ProtocolErrorCode.MissingRequiredClientCapability);
++        expect(reply.error?.data).toEqual({ requiredCapabilities: { extensions: { 'example.com/ext': {} } } });
++    });
++
++    it('still wraps other tool errors in an isError result', async () => {
++        const mcp = newServer();
++        mcp.registerTool('fails', { description: 'x' }, async () => {
++            throw new Error('boom');
++        });
++        const reply = await call(mcp, 'tools/call', { name: 'fails', arguments: {} });
++        expect(reply.result).toMatchObject({ isError: true });
++    });
++});
+diff --git a/packages/server/tsdown.config.ts b/packages/server/tsdown.config.ts
+index 06137a4..f03f310 100644
+--- a/packages/server/tsdown.config.ts
++++ b/packages/server/tsdown.config.ts
+@@ -11,7 +11,8 @@ export default defineConfig({
+         'src/validators/ajv.ts',
+         'src/validators/cfWorker.ts',
+         'src/ext/skills/index.ts',
+-        'src/ext/skills/node.ts'
++        'src/ext/skills/node.ts',
++        'src/ext/live/index.ts'
+     ],
+     format: ['esm', 'cjs'],
+     fixedExtension: true,
+-- 
+2.55.0.windows.3
+

@@ -12,7 +12,9 @@ These are observations from one implementer, not bug reports yet.
    cannot do it from the tool. The workaround here: in the `createMcpHandler` factory, inspect the
    parsed request and return a minimal server whose low-level `tools/call` handler throws
    `MissingRequiredClientCapabilityError`. Letting `ProtocolError`s with `-32021` (or any
-   `ProtocolError`) pass through, as the Go SDK does, would remove the need.
+   `ProtocolError`) pass through, as the Go SDK does, would remove the need. A three-line patch that
+   does this for `-32021`, with tests, is in [`sdk-patches/`](../sdk-patches); the server package's
+   full suite still passes with it.
 2. **No per-request hook for `tools/list`.** Extensions that hide tools from clients that did not
    declare them (as the files extension and this one recommend) need to see the request's client
    capabilities when listing. The workaround: build the server per request and register those tools

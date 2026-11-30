@@ -510,7 +510,9 @@ In this repository:
   [`conformance/requirements.yaml`](../../conformance/requirements.yaml).
 - **Measurements** in [`bench/`](../../bench).
 
-These are packages next to the SDKs, not branches of them. Implementing on both SDKs surfaced
+These are packages next to the SDKs. A local patch to the TypeScript SDK
+([`sdk-patches/`](../../sdk-patches)) also puts the server side inside the SDK as `ext/live`, next to
+`ext/skills`; it is not proposed upstream. Implementing on both SDKs surfaced
 limitations recorded in [`docs/sdk-feedback.md`](../../docs/sdk-feedback.md).
 
 ## Open Questions
