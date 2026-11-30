@@ -1,0 +1,14 @@
+{
+  "name": "demo-host",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@yophon/mcp-ext-live-client": "*"
+  }
+}

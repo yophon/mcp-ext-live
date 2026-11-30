@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Device console — live sessions</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #f6f6f4; color: #1d1d1b; }
+  header { padding: 16px 24px; background: #1d1d1b; color: #fff; display: flex; gap: 12px; align-items: center; }
+  header .dot { width: 10px; height: 10px; border-radius: 50%; background: #666; }
+  header .dot.on { background: #e5484d; box-shadow: 0 0 0 4px rgba(229,72,77,.25); }
+  main { padding: 16px 24px; max-width: 880px; }
+  h2 { font-size: 15px; margin: 24px 0 8px; text-transform: uppercase; letter-spacing: .04em; color: #6b6b66; }
+  .card { background: #fff; border: 1px solid #e2e2de; border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; }
+  .card.pending { border-color: #f5a524; }
+  .row { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+  .muted { color: #6b6b66; font-size: 13px; }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+  .approve { background: #1d1d1b; color: #fff; }
+  .deny, .stop { background: #fde8e8; color: #b42318; }
+  code { font-size: 12px; }
+  .empty { color: #8a8a84; }
+</style>
+</head>
+<body>
+<header><span class="dot" id="dot"></span><strong>Device console</strong><span class="muted" id="mode" style="color:#bbb"></span></header>
+<main>
+  <h2>Waiting for your approval</h2>
+  <div id="pending"><p class="empty">Nothing.</p></div>
+  <h2>Sessions</h2>
+  <div id="sessions"><p class="empty">No sessions yet.</p></div>
+</main>
+<script>
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function post(url, body) {
+  await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  refresh();
+}
+async function refresh() {
+  const st = await (await fetch('/device/api/state')).json();
+  document.getElementById('mode').textContent = 'consent: ' + st.consent;
+  const active = st.sessions.filter(s => s.state !== 'ended');
+  document.getElementById('dot').classList.toggle('on', active.length > 0);
+  document.title = (active.length ? '● ' : '') + 'Device console — live sessions';
+  const p = document.getElementById('pending');
+  p.innerHTML = st.pending.length ? st.pending.map(x => `
+    <div class="card pending"><div class="row"><div>
+      <strong>${esc(x.description)}</strong><div class="muted">${x.tracks.map(esc).join(' · ')}</div></div>
+      <div><button class="approve" onclick="post('/device/api/consent/${x.id}', {approve:true})">Allow</button>
+      <button class="deny" onclick="post('/device/api/consent/${x.id}', {approve:false})">Deny</button></div>
+    </div></div>`).join('') : '<p class="empty">Nothing.</p>';
+  const s = document.getElementById('sessions');
+  s.innerHTML = st.sessions.length ? st.sessions.map(x => {
+    const left = Math.max(0, Math.round((new Date(x.expiresAt) - Date.now()) / 1000));
+    const counters = Object.entries(x.counters).filter(([, v]) => v > 0).map(([k, v]) => `${esc(k)} ${v}`).join(' · ');
+    return `<div class="card"><div class="row"><div>
+      <strong>${esc(x.description)}</strong> <span class="muted">${esc(x.state)}${x.endReason ? ' — ' + esc(x.endReason) : ''}</span>
+      <div class="muted">${x.tracks.map(t => esc(`${t.id} (${t.kind}, ${t.direction})`)).join(' · ')}</div>
+      <div class="muted">${x.state !== 'ended' ? `expires in ${left}s` : ''} ${counters}</div>
+      <div class="muted"><code>${esc(x.id)}</code></div></div>
+      ${x.state !== 'ended' ? `<button class="stop" onclick="post('/device/api/sessions/${x.id}/stop')">Stop</button>` : ''}
+    </div></div>`;
+  }).join('') : '<p class="empty">No sessions yet.</p>';
+}
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

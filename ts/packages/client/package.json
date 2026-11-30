@@ -1,0 +1,14 @@
+{
+  "name": "@yophon/mcp-ext-live-client",
+  "version": "0.1.0-experimental.0",
+  "description": "Experimental client helpers for the io.github.yophon/live MCP extension",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "vitest run"
+  }
+}
