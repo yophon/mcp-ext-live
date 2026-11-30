@@ -1,0 +1,425 @@
+# Live Sessions Extension
+
+- **Identifier**: `io.github.yophon/live`
+- **Status**: Draft, third-party, not proposed as a SEP, not associated with a Working Group yet
+- **Revision**: none (initial)
+
+> [!IMPORTANT]
+> This draft has no implementation yet. Every part of it may change.
+
+## Abstract
+
+This extension lets an MCP tool open a live session: a set of timed, unbounded tracks of video,
+audio, text, or data that flow between the client and a media endpoint out of band, while MCP
+carries only the negotiation.
+
+A tool returns a live target in its result. The target lists the tracks the server granted and one
+or more transports, such as WebRTC through WHEP or WHIP, that the client can use to connect. Track
+content never travels in JSON-RPC messages and never enters model context unless the host puts it
+there.
+
+This extension complements the File Uploads and Downloads extension (`io.modelcontextprotocol/files`).
+That extension moves finite files with a known size. This one moves content with no known end, where
+late data is often worth less than new data. Where the two describe the same thing, such as a
+target's URL, headers, credentials and expiry, this extension reuses the files extension's rules
+instead of defining its own.
+
+## Motivation
+
+- **Models are becoming able to watch and listen in real time.** Realtime APIs already accept audio
+  and video over WebRTC or WebSocket, and models that process many frames per second are expected.
+  Hosts need a standard way to get such content from an MCP server: a screen, a camera, a
+  microphone, a robot's sensors, a call, a live log.
+- **People need to watch what an agent is doing**, and sometimes take over. The same session can
+  serve a person in a browser and a model at the same time, at different frame rates.
+- **MCP is a poor carrier for this content.** Its messages are request and response, it runs over
+  TCP for remote servers, and base64 inside JSON-RPC adds size and latency. Realtime media wants UDP,
+  congestion control, and the ability to drop late frames.
+- **Every server would otherwise invent its own side channel**, so no host could support them all.
+
+## Terms
+
+- **Client, Host, Gateway**: As in the files extension.
+- **Session**: One live session, opened by one tool call, identified by `sessionId`.
+- **Track**: A timed sequence of video frames, audio samples, text records, or data messages within a
+  session, flowing in one direction.
+- **Live target**: The `LiveTarget` object a tool returns, describing the session, its tracks and
+  how to connect.
+- **Media endpoint**: The endpoint a transport offer names, which carries the tracks.
+
+## Specification
+
+### Capabilities
+
+Clients declare the extension in the `io.modelcontextprotocol/clientCapabilities` metadata of every
+request that may need it, including `tools/list`:
+
+```json
+{
+  "extensions": {
+    "io.github.yophon/live": {
+      "transports": ["whep", "whip"],
+      "directions": ["receive", "send"],
+      "kinds": ["video", "audio", "text", "data"]
+    }
+  }
+}
+```
+
+Servers advertise the extension in the `server/discover` response:
+
+```json
+{
+  "capabilities": {
+    "tools": {},
+    "extensions": {
+      "io.github.yophon/live": {
+        "transports": ["whep", "whip"],
+        "maxSessions": 4
+      }
+    }
+  }
+}
+```
+
+The settings object has the following fields:
+
+- `transports` _(required)_: The transport types the sender supports. This revision defines `whep`
+  and `whip`.
+- `directions` _(optional, clients only)_: `receive` if the client accepts server-to-client tracks,
+  `send` if it can send client-to-server tracks. Absent means `["receive"]`.
+- `kinds` _(optional, clients only)_: The track kinds the client can handle. Absent means all kinds.
+- `maxSessions` _(optional, servers only)_: The number of sessions the server allows one principal
+  to hold at once.
+- `revision` _(optional)_: As in the files extension. A peer that receives a `revision` it does not
+  know **SHOULD NOT** enable the extension.
+
+Receivers **MUST** ignore fields they do not recognize in these settings.
+
+Clients **MUST NOT** use this extension with a server that did not advertise it.
+
+### Flow
+
+```mermaid
+sequenceDiagram
+    participant M as Model
+    participant H as Host and client
+    participant S as MCP server
+    participant E as Media endpoint
+
+    M->>H: Call watch_screen
+    H->>S: tools/call, with a live request in _meta
+    Note over S: Apply server policy, get consent on the device if needed
+    S-->>H: CallToolResult with a live target in _meta
+    H->>E: WHEP POST (SDP offer)
+    E-->>H: 201 Created (SDP answer, session URL)
+    E-)H: Tracks over WebRTC
+    Note over H: Show the session as active, offer a stop control
+    H->>E: DELETE session URL
+    H-->>M: What the host chooses to pass, such as sampled frames
+```
+
+### Live Request
+
+A client **MAY** describe what it wants in the `_meta` of a `tools/call` request, under the extension
+identifier:
+
+```json
+{
+  "_meta": {
+    "io.github.yophon/live": {
+      "request": {
+        "tracks": [
+          { "kind": "video", "maxFps": 30, "maxWidth": 1920, "maxHeight": 1080 },
+          { "kind": "audio", "sampleRate": 48000, "channels": 2 },
+          { "kind": "text" }
+        ],
+        "transports": ["whep"],
+        "maxDurationMs": 600000
+      }
+    }
+  }
+}
+```
+
+```typescript
+interface LiveRequest {
+  /** Desired tracks. A tool's own arguments decide what each track contains. */
+  tracks?: TrackRequest[];
+  /** Transport types in the client's order of preference. */
+  transports?: string[];
+  /** The longest session the client wants. */
+  maxDurationMs?: number;
+}
+
+interface TrackRequest {
+  kind: "video" | "audio" | "text" | "data";
+  /** Default "receive". */
+  direction?: "receive" | "send";
+  maxFps?: number;
+  maxWidth?: number;
+  maxHeight?: number;
+  maxBitrate?: number;
+  sampleRate?: number;
+  channels?: number;
+}
+```
+
+A live request is a ceiling, not a demand. Servers:
+
+- **MUST NOT** grant a track parameter above what the request asked for, where the request set it.
+- **MAY** grant less than requested, including fewer tracks, to follow their own policy.
+- **MUST** report what they granted in the live target.
+
+### Live Target
+
+A tool opens a session by returning a live target in the `_meta` of its `CallToolResult`. The server
+**MUST** also describe the result in `content`:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "result": {
+    "resultType": "complete",
+    "content": [{ "type": "text", "text": "Live session opened: screen and system audio." }],
+    "_meta": {
+      "io.github.yophon/live": {
+        "sessions": [
+          {
+            "sessionId": "01JD4K2Z8V",
+            "expiresAt": "2026-12-01T10:30:00Z",
+            "tracks": [
+              { "id": "screen", "kind": "video", "direction": "receive", "reliable": false,
+                "granted": { "maxFps": 30, "maxWidth": 1920, "maxHeight": 1080 } },
+              { "id": "system-audio", "kind": "audio", "direction": "receive", "reliable": false,
+                "granted": { "sampleRate": 48000, "channels": 2 } }
+            ],
+            "transports": [
+              { "type": "whep", "url": "https://media.example.com/whep/01JD4K2Z8V",
+                "credentials": "omit", "headers": { "X-Session-Token": "..." } }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
+```
+
+```typescript
+interface ResultLiveMeta {
+  sessions: LiveTarget[];
+}
+
+interface LiveTarget {
+  /** Opaque, unguessable, unique per server. */
+  sessionId: string;
+  /** Required. The session ends at this time if it has not ended before. */
+  expiresAt: string;
+  tracks: Track[];
+  /** In the server's order of preference. At least one. */
+  transports: TransportOffer[];
+  _meta?: { [key: string]: unknown };
+}
+
+interface Track {
+  /** Unique within the session. Used by transports to label media and messages. */
+  id: string;
+  kind: "video" | "audio" | "text" | "data";
+  direction: "receive" | "send";
+  /** true: ordered, nothing dropped. false: late data may be dropped. */
+  reliable: boolean;
+  /** What the server granted. Same fields as TrackRequest. */
+  granted?: { [name: string]: number };
+  /** Human-readable, untrusted. */
+  label?: string;
+}
+
+interface TransportOffer {
+  type: string;
+  /** Exactly one of url and path, with the meaning they have in the files extension. */
+  url?: string;
+  path?: string;
+  headers?: { [name: string]: string };
+  credentials: "omit" | "include";
+  /** WebRTC only. STUN and TURN servers the client may use. */
+  iceServers?: { urls: string[]; username?: string; credential?: string }[];
+}
+```
+
+Servers:
+
+- **MUST** add a live target only to the result of a call whose request declared the extension.
+- **MUST** set `expiresAt`, and **MUST** end the session at that time.
+- **MUST NOT** list a target before its media endpoint accepts connections.
+- **MUST NOT** include a target in `content` or `structuredContent`.
+
+### Transport Offers
+
+Every transport offer is a target under the files extension's
+[Targets](https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/main/specification/draft/file-uploads.md#targets)
+rules, including Credentials, Addresses, Redirects, Resolving `path`, and stdio, with one change:
+the members a target may have are those of `TransportOffer`.
+
+A client picks one offer whose `type` it supports, normally the first. Clients **MUST** ignore offers
+whose `type` they do not recognize.
+
+#### `whep`
+
+For sessions whose tracks all have `direction: "receive"`. The client follows
+[WHEP](https://datatracker.ietf.org/doc/draft-ietf-wish-whep/): it sends an SDP offer by `POST` to
+the target, applies the SDP answer, and ends the session with `DELETE` on the session URL the
+`Location` header returns.
+
+- Media tracks are carried as WebRTC media. Servers **MUST** set each media stream track's `id`, or
+  the SDP `msid` track identifier, to the `Track.id`.
+- Text and data tracks are carried on WebRTC data channels whose label is the `Track.id`, ordered and
+  reliable when `reliable` is `true`.
+
+#### `whip`
+
+For sessions with at least one `direction: "send"` track. The client follows
+[WHIP (RFC 9725)](https://www.rfc-editor.org/rfc/rfc9725) toward the target. Receive tracks in the
+same session flow back on the same peer connection.
+
+### Timing
+
+Every item on every track has a capture time, so that a consumer can align tracks, for example to
+find which frame was on screen when a line of terminal output appeared.
+
+- For video and audio, servers **SHOULD** send the WebRTC absolute capture time RTP header extension,
+  and **MUST** send RTCP sender reports.
+- Text and data records are JSON objects, one per data channel message:
+
+```typescript
+interface Record {
+  /** Capture time, milliseconds since the Unix epoch, on the sender's clock. */
+  ts: number;
+  /** Increases by one per record on this track, starting at 0. */
+  seq: number;
+  data: unknown;
+}
+```
+
+Receivers **MUST** treat `ts` as the sender's clock, which can differ from their own.
+
+### Lifecycle
+
+A session ends when any of the following happens:
+
+- the client sends `DELETE` to the session URL;
+- `expiresAt` passes;
+- the server ends it, for example because the user stopped it on the device;
+- the transport fails and is not restored.
+
+Servers **MUST** release the session's resources when it ends, and **MUST** refuse new connections
+for an ended session. Because a later MCP request can reach any server instance, ending a session
+**MUST NOT** depend on the MCP connection that opened it.
+
+A tool that also lets a model end a session, for example `stop_watching`, is a tool-level design and
+is outside this extension.
+
+### Content for Models
+
+How a host passes live content to a model is outside this extension. Hosts whose models cannot take
+a live stream **MAY** sample frames or audio segments and pass them as image or audio content. Hosts
+**SHOULD** let the user see which tracks a model receives.
+
+### Related Extensions
+
+- **Files** (`io.modelcontextprotocol/files`): Finite recordings, clips, and exports from a session,
+  such as the last 30 seconds of a screen, are files. Servers **SHOULD** return them as download
+  targets under that extension rather than as live sessions.
+- **Events** (`io.modelcontextprotocol/events`): Low-rate events that must not be lost, such as "the
+  screen changed" or "speech started", fit that extension. High-rate content belongs in tracks.
+
+### Gateways
+
+A gateway **MAY** pass a live target through unchanged if every offer has `credentials: "omit"`. It
+**MUST NOT** pass an offer with `credentials: "include"` to its caller; it **MUST** relay it, or
+remove it and remove the target if no offer is left. A gateway that relays media is a client of the
+original media endpoint and a media endpoint to its caller. It **MAY** set an earlier `expiresAt`
+and **MUST NOT** set a later one. Gateways **MUST NOT** forward their caller's credential upstream.
+
+### Errors
+
+| Condition | Response |
+| - | - |
+| The tool can only open a live session and the request did not declare the extension | `-32021` with `data.requiredCapabilities` listing it |
+| No transport type in common, or no track the client can handle | `isError: true` |
+| The server's or the device's policy refuses the session | `isError: true`, with a message the model can relay to the user |
+| The principal already holds `maxSessions` sessions | `isError: true` |
+
+## Security Implications
+
+Everything in the files extension's Security Implications applies to transport offers. In addition:
+
+### Capture and Consent
+
+A live session can expose a screen, a camera, or a microphone continuously. Servers that capture from
+a person's device **SHOULD** obtain consent on that device and show that a session is active for as
+long as it runs. Hosts **SHOULD** show every active session and offer a control that ends it.
+
+### Sending Tracks
+
+A `send` track carries content from the client, such as microphone audio, to a destination the server
+chose. Hosts **MUST** obtain the user's approval before sending a track that captures the user's
+device, and **SHOULD** restrict `omit` targets for `send` tracks to an allowlist of origins.
+
+### Network Reach
+
+WebRTC can connect to addresses the server or the ICE servers name. Clients **MUST** apply the files
+extension's Addresses rule to the target URL and to the ICE candidates they connect to, except where
+an operator allowlist permits, for example, a local network.
+
+### Content Aimed at the Model
+
+Text on a screen and speech in a room can contain instructions aimed at the model. Hosts **MUST**
+treat live content as untrusted input, as they treat tool results.
+
+### Logs
+
+Clients and servers **MUST** redact transport URLs, headers, ICE credentials, and SDP in logs, traces,
+and error reports.
+
+## Backward Compatibility
+
+The extension is optional. Servers **SHOULD** omit tools that only open live sessions, or list a
+variant that returns a snapshot instead, for requests that did not declare the extension.
+
+## Reference Implementation
+
+Planned: a TypeScript SDK branch with the capability, live request, and live target types and a WHEP
+client helper; a reference server; and a browser page that plays a session. A device server
+implementing this extension is planned in a separate project.
+
+## Open Questions
+
+1. **Result `_meta` or a method.** This draft follows the files extension and returns targets in tool
+   results. A dedicated method, or a resource that opens a session, may suit some servers better.
+2. **MoQ.** Media over QUIC would carry live and recent content under one protocol. A `moq` transport
+   type can be added when the protocol and browser support settle.
+3. **WebSocket.** A transport for clients that cannot run WebRTC, carrying records and encoded media
+   over one WebSocket, at the cost of head-of-line blocking.
+4. **Clock alignment.** Is the capture time extension plus sender reports enough for a consumer to
+   align video, audio and records within a few milliseconds?
+5. **Tasks.** Should a session be a Task, so that its lifecycle and cancellation follow the Tasks
+   extension?
+6. **Quality changes mid-session.** A model may want more frames while something moves and fewer
+   otherwise. WebRTC adapts to the network, but not to the consumer's interest.
+7. **Lossless frames.** Models reading small text on screens suffer from lossy coding. A way to ask
+   for a lossless frame during a session may be needed.
+8. **Redirects.** WHIP allows a `307` redirect so that a service can balance load, but the files
+   extension's Redirects rule, which this draft applies, forbids following any redirect. Either the
+   rule needs an exception for the WHEP or WHIP `POST`, or servers must return the final URL.
+9. **Local networks.** A device server is often reached on a local network, which the Addresses rule
+   blocks unless an operator allows it. Local use may need a simpler, safe default.
+
+## Prior Art
+
+- [File Uploads and Downloads extension](https://github.com/modelcontextprotocol/experimental-ext-file-uploads)
+- [SEP-2433: Transfer Descriptors](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2433)
+- [SEP-2532: Resource Streaming](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2532)
+- [Events extension](https://modelcontextprotocol.io/extensions/events/overview)
+- [WHIP (RFC 9725)](https://www.rfc-editor.org/rfc/rfc9725), [WHEP](https://datatracker.ietf.org/doc/draft-ietf-wish-whep/)
