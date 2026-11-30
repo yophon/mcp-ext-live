@@ -130,15 +130,7 @@ senju 只是实现方之一。扩展本身只定义会话、轨道、时间戳�
 
 ## 计划
 
-1. **规范草稿**：已写第一版，结构和用词对齐文件扩展。
-2. **参考实现**：
-   - TypeScript：能力声明、实时请求和实时目标的类型，加一个 WHEP 客户端辅助函数；
-   - 一个参考服务端，推一路测试画面和一条文本轨道；
-   - 一个浏览器播放页面；
-   - 一个接实时模型的演示（LiveKit Agents 或 Pipecat 接 Gemini Live、OpenAI Realtime）。
-3. **senju 接入**：senju 做第一个真实的服务端实现。
-4. **公开，去 Discord**：先问 File Uploads 工作组实时流该放哪，再找 Transports 工作组或 Agents 兴趣小组挂靠，必要时申请新的兴趣小组。
-5. **进 Beta**：挂靠成功后，在官方 TypeScript SDK 里做参考实现，提 Extensions Track SEP。
+详细路线图见 [roadmap.zh.md](roadmap.zh.md)。
 
 ## 待定问题
 

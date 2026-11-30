@@ -23,6 +23,7 @@ which moves finite files, and reuses its rules for targets, credentials, gateway
 | - | - |
 | [specification/draft/live.md](specification/draft/live.md) | The draft specification |
 | [docs/notes.zh.md](docs/notes.zh.md) | Background, decisions and plan (Chinese) |
+| [docs/roadmap.zh.md](docs/roadmap.zh.md) | Roadmap up to a community-ready prototype (Chinese) |
 
 ## License
 
