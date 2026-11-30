@@ -12,7 +12,8 @@
     "typecheck": "tsc -p packages/client && tsc -p apps/demo-host --noEmit",
     "bench:browser": "node scripts/browser-bench.mjs",
     "demo": "node scripts/demo.mjs",
-    "ts-server": "node scripts/ts-server.mjs"
+    "ts-server": "node scripts/ts-server.mjs",
+    "record-demo": "node scripts/record-demo.mjs"
   },
   "devDependencies": {
     "playwright-core": "1.65.1",

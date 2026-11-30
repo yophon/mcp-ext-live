@@ -115,8 +115,13 @@ async function open() {
   for (const tr of t.tracks) if (tr.direction === 'send' && tr.kind === 'audio') sendTracks[tr.id] = await sendTrack();
 
   showSession(t);
+  // ?turn=turn:host:port&turnUser=..&turnPass=..&relay=1 uses a TURN server the
+  // host chose, ignoring the server's iceServers, and relayed candidates only.
+  const turn = params.get('turn');
   conn = await connectLive(t, {
     policy: policy(), sendTracks,
+    ...(turn ? { iceServers: [{ urls: [turn], username: params.get('turnUser') ?? '', credential: params.get('turnPass') ?? '' }] } : {}),
+    relayOnly: params.get('relay') === '1',
     onRecord: (track, rec, inSeq) => {
       recordsSeen++;
       if (!inSeq) gapsSeen++;
@@ -317,7 +322,18 @@ if (params.get('auto')) {
     await connect();
     await open();
     await new Promise((r) => setTimeout(r, watchSeconds * 1000));
+    // Which candidates the connection ended up using.
+    let candidates: { local?: string; remote?: string } = {};
+    if (conn) {
+      const stats = await conn.pc.getStats();
+      stats.forEach((r) => {
+        if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') {
+          candidates = { local: stats.get(r.localCandidateId)?.candidateType, remote: stats.get(r.remoteCandidateId)?.candidateType };
+        }
+      });
+    }
     const result = {
+      candidates,
       tool: $<HTMLSelectElement>('tool').value,
       grantedVideo: target?.tracks.find((t) => t.kind === 'video')?.granted,
       framesPresented: framesSeen,

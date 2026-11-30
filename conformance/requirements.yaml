@@ -254,9 +254,9 @@ requirements:
   - id: LIVE-SEC-5d
     level: SHOULD
     text: Hosts that cannot accept the residual risk connect relay-only through host-chosen TURN.
-    checks: []
+    checks: ["bench:Relay-only connections"]
     status: partial
-    note: The TypeScript client supports relayOnly and host iceServers; not tested, no TURN server available.
+    note: Verified in a headless browser against a loopback TURN server (cmd/dev-turn); not an automated test.
   - id: LIVE-SEC-6
     level: MUST
     text: Hosts treat live content as untrusted input.

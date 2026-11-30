@@ -34,6 +34,9 @@ which moves finite files, and reuses its rules for targets, credentials, gateway
 
 ## Try it
 
+[docs/media/demo.webm](docs/media/demo.webm) (19 s) shows the demo host: connecting, opening a
+session, the test pattern with its latency overlay and build log, and frames sampled for a model.
+
 Needs Node 20+, Go 1.27+ and FFmpeg on `PATH`.
 
 ```sh
@@ -75,6 +78,16 @@ against `mock-realtime`, which reads the capture time back out of each frame:
 
 With a key: `GEMINI_API_KEY=... ./bin/live-bridge -model models/<a live model>`. Not yet tried
 against the real API.
+
+### Relay-only
+
+The draft's safe mode for hosts that will not let a server steer their ICE traffic: TURN servers the
+host chose, relayed candidates only. `dev-turn` is a loopback TURN server for trying it:
+
+```sh
+./bin/dev-turn &
+# open http://127.0.0.1:8090/app/?turn=turn:127.0.0.1:3478&turnUser=live&turnPass=live-dev&relay=1
+```
 
 ## Contents
 

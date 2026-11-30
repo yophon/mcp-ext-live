@@ -43,10 +43,12 @@
 - 在官方 TS SDK 上实现了服务端（`@yophon/mcp-ext-live-server`，形状照官方扩展的 `attach(mcp)`），和 Go 客户端、浏览器互通测过；
 - Claude 调用路径用本地模拟服务验证了请求头、模型、effort、回退参数和图片结构；
 - 实时模型桥接 + 模拟端点，帧从采集到"模型"收到约 0.5 秒（每秒 2 帧时）；
-- 两个官方 SDK 上踩到的限制写在 docs/sdk-feedback.md，以后可以反馈给 SDK 维护者。
+- 两个官方 SDK 上踩到的限制写在 docs/sdk-feedback.md，以后可以反馈给 SDK 维护者；
+- 本机 TURN 服务器（cmd/dev-turn）验证了"只走中继"模式：浏览器选中的是中继候选，不开这个模式时浏览器用的是页面没法过滤的对端反射候选；
+- 录了 19 秒的演示视频（docs/media/demo.webm，`npm run record-demo` 可重录），不涉及模型调用。
 
 **还没做的**：
-- 需要 key：对真实 Claude 和 Gemini Live 接口的调用、演示视频；
+- 需要 key：对真实 Claude 和 Gemini Live 接口的调用，以及"模型实时看画面"的演示视频；
 - 网关、录像、MoQ、trickle ICE；
 - 把 TS 实现提成官方 TS SDK 的分支或 PR（现在是 SDK 旁边的独立包），这一步要对外，等你决定；
 - 公开仓库、发包、去 Discord（需要你点头）。

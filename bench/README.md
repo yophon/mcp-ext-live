@@ -111,6 +111,14 @@ stand-in that decodes each JPEG and reads the test pattern's barcode:
 Most of that time is FFmpeg's frame-rate filter, which holds a frame until its interval ends; the
 first version, without low-delay input flags, took about 1.5 s. Not measured against the real API.
 
+### Relay-only connections
+
+With the browser told to use a host-chosen TURN server and relayed candidates only (`dev-turn` on
+loopback), the selected candidate pair was `relay` on the browser side, the TURN server logged the
+allocations, and 73 frames were presented in 5 s at 15 fps requested, against 74 without the relay.
+Without relay-only, the browser's selected local candidate was peer-reflexive, the kind a page
+cannot filter, which is why the draft offers relay-only as the safe mode.
+
 ### Interoperability
 
 - **Generic WHIP client.** FFmpeg's built-in WHIP muxer, which knows nothing about MCP, pushed Opus
