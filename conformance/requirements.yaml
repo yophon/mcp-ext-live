@@ -235,9 +235,8 @@ requirements:
     section: Sending Tracks
     level: SHOULD
     text: Hosts restrict omit targets for send tracks to an allowlist of origins.
-    checks: []
-    status: gap
-    note: Not implemented in the demo host.
+    checks: ["ts:send targets (LIVE-SEC-4) / rejects send tracks to an origin outside the allowlist", "host:sendOrigins defaults to the MCP server's origin"]
+    status: covered
 
   - id: LIVE-SEC-5
     section: Network Reach

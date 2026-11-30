@@ -32,6 +32,8 @@ function policy(): TargetPolicy {
     mcpUrl: $<HTMLInputElement>('mcp-url').value,
     allowHttpLoopback: local,
     allowNetworks: local ? ['loopback', 'private', 'link-local'] : [],
+    // Send captured audio only to the MCP server's own origin.
+    sendOrigins: [new URL($<HTMLInputElement>('mcp-url').value).origin],
   };
 }
 

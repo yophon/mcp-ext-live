@@ -29,17 +29,17 @@ const absCaptureTimeURI = "http://www.webrtc.org/experiments/rtp-hdrext/abs-capt
 
 // TrackStats is what a client observed on one track.
 type TrackStats struct {
-	Packets   int64
-	Frames    int64
-	Bytes     int64
-	Records   int64
-	SeqGaps   int64
+	Packets int64
+	Frames  int64
+	Bytes   int64
+	Records int64
+	SeqGaps int64
 	// SenderReports counts RTCP sender reports received for this track.
 	SenderReports int64
-	FirstAt   time.Time
-	LastAt    time.Time
-	latencies []time.Duration
-	LastData  json.RawMessage
+	FirstAt       time.Time
+	LastAt        time.Time
+	latencies     []time.Duration
+	LastData      json.RawMessage
 }
 
 // LatencyPercentile returns the p-th percentile (0..100) of capture-to-arrival

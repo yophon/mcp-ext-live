@@ -68,6 +68,21 @@ describe('validateTarget', () => {
   });
 });
 
+describe('send targets (LIVE-SEC-4)', () => {
+  const sending = (url: string) => target({
+    tracks: [{ id: 'mic', kind: 'audio', direction: 'send', reliable: false }],
+    transports: [{ type: 'whip', url, credentials: 'omit' }],
+  });
+  it('rejects send tracks to an origin outside the allowlist', () => {
+    expect(validateTarget(sending('https://elsewhere.example.com/whip'), { now: NOW, sendOrigins: ['https://media.example.com'] }).join())
+      .toMatch(/not in the allowed origins/);
+  });
+  it('accepts send tracks to an allowed origin, and receive-only targets anywhere', () => {
+    expect(validateTarget(sending('https://media.example.com/whip'), { now: NOW, sendOrigins: ['https://media.example.com'] })).toEqual([]);
+    expect(validateTarget(target(), { now: NOW, sendOrigins: [] })).toEqual([]);
+  });
+});
+
 describe('checkGrants', () => {
   it('flags a grant above the request', () => {
     const req = { tracks: [{ kind: 'video' as const, maxFps: 10 }, { kind: 'text' as const }] };

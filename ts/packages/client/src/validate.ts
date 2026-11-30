@@ -10,6 +10,12 @@ export interface TargetPolicy {
   allowHttpLoopback?: boolean;
   /** Networks that are not globally reachable but allowed anyway, for URLs and ICE candidates. */
   allowNetworks?: Network[];
+  /**
+   * Origins allowed to receive `send` tracks over `credentials: "omit"` offers
+   * (Sending Tracks). If set, a target with a send track whose offer URL is on
+   * another origin is rejected.
+   */
+  sendOrigins?: string[];
   /** Current time in ms, for tests. */
   now?: number;
 }
@@ -78,6 +84,9 @@ export function validateTarget(t: LiveTarget, policy: TargetPolicy = {}): string
         if (!policy.mcpUrl || new URL(policy.mcpUrl).origin !== u.origin)
           errs.push(`${where}: credentials "include" needs the same origin as the MCP server`);
       }
+      const sends = (t.tracks ?? []).some((tr) => tr.direction === 'send');
+      if (sends && o.credentials === 'omit' && policy.sendOrigins && !policy.sendOrigins.includes(u.origin))
+        errs.push(`${where}: sending to ${u.origin} is not in the allowed origins`);
     }
   });
   return errs;

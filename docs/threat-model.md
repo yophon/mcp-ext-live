@@ -30,7 +30,7 @@ tools a person already approves.
 | T3 | Someone else connects to a session | Anyone who learns the URL | Session URLs are secrets (files extension Secret URLs); one connection per session (`409`) | 128-bit random token in the path, constant-time comparison; second offer refused |
 | T4 | Session URLs leak through logs | Operators, log pipelines | Clients and servers MUST redact URLs, headers, ICE credentials and SDP | Server logs only session IDs (tested); the demo host shows targets with the secret redacted |
 | T5 | Server makes the client connect inside its network | Malicious server | Addresses rule applied to the URL and to ICE candidates; loopback and private only by operator allowlist | TypeScript client classifies addresses and removes candidates; the demo host's allowlist is an explicit checkbox |
-| T6 | Server makes the client push captured media to an attacker | Malicious server | Hosts MUST get approval before sending a track that captures the device; SHOULD allowlist send targets | Microphone goes through the browser's permission prompt; send-target allowlist not implemented (gap) |
+| T6 | Server makes the client push captured media to an attacker | Malicious server | Hosts MUST get approval before sending a track that captures the device; SHOULD allowlist send targets | Microphone goes through the browser's permission prompt; the TypeScript client rejects send tracks to origins outside an allowlist, which the demo host sets to the MCP server's origin |
 | T7 | Instructions hidden in a screen or in speech | Anyone who can put text on the screen or speak nearby | Hosts MUST treat live content as untrusted | Guidance only; the demo host labels frames as data in the prompt it builds |
 | T8 | Credential leaking through a gateway | Gateway | Gateways never forward the caller's credential and never pass `include` offers through | No gateway implemented |
 | T9 | Resource exhaustion: many sessions or long ones | Client | `maxSessions` per principal; `expiresAt` | Enforced and tested |
@@ -40,7 +40,6 @@ tools a person already approves.
 
 ## Not covered yet
 
-- Allowlisting send targets (T6).
 - Recording: the draft points recordings at the files extension; no recording is implemented, so its
   retention and consent are not addressed here.
 - Human takeover of input over a live session: out of scope for this draft.
