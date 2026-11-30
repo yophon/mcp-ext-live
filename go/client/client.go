@@ -91,6 +91,10 @@ type Options struct {
 	// ExtraDataChannels are opened in addition to the ones for the target's
 	// tracks, to test how a server treats channels it does not expect.
 	ExtraDataChannels []string
+	// OnRTP, if set, receives every RTP packet of every receive media track.
+	OnRTP func(trackID string, kind webrtc.RTPCodecType, pkt *rtp.Packet)
+	// OnRecord, if set, receives every record of every receive text or data track.
+	OnRecord func(trackID string, ts int64, data json.RawMessage)
 }
 
 // Connect connects to the first transport offer of a target whose type this
@@ -203,6 +207,9 @@ func Connect(ctx context.Context, t live.Target, opts Options) (*Session, error)
 				st.latencies = append(st.latencies, now.Sub(time.UnixMilli(rec.TS)))
 				st.LastData = rec.Data
 				s.mu.Unlock()
+				if opts.OnRecord != nil {
+					opts.OnRecord(id, rec.TS, rec.Data)
+				}
 			})
 		}
 	}
@@ -252,6 +259,9 @@ func Connect(ctx context.Context, t live.Target, opts Options) (*Session, error)
 					return
 				}
 				now := time.Now()
+				if opts.OnRTP != nil {
+					opts.OnRTP(id, remote.Kind(), pkt)
+				}
 				s.mu.Lock()
 				st := s.stats[id]
 				if st == nil {

@@ -51,23 +51,49 @@ Other tools in the demo server: `open_screen` (this computer's screen), `open_au
 browser sends audio, the server reports its level on a text track), `snapshot_test_pattern` (for
 clients without the extension), `stop_session`.
 
+### Same thing on the TypeScript SDK
+
+The extension also runs on the official TypeScript SDK (`@modelcontextprotocol/server` 2.4.0), with
+the Go endpoint carrying the media:
+
+```sh
+./bin/live-demo -mode media -internal-secret dev-secret -web ts/apps/demo-host/dist &
+cd ts && npm run build && npm run ts-server -- 8091 http://127.0.0.1:8090 dev-secret
+# open http://127.0.0.1:8090/app/?mcp=http://127.0.0.1:8091/mcp
+```
+
+### Feeding a realtime model
+
+`live-bridge` opens a session and feeds it to a realtime model over the Gemini Live API's WebSocket
+protocol: one JPEG per second, 16 kHz PCM audio, and the text records. Without an API key, try it
+against `mock-realtime`, which reads the capture time back out of each frame:
+
+```sh
+./bin/mock-realtime &
+./bin/live-bridge -url ws://127.0.0.1:9000/ws -model models/mock -seconds 10
+```
+
+With a key: `GEMINI_API_KEY=... ./bin/live-bridge -model models/<a live model>`. Not yet tried
+against the real API.
+
 ## Contents
 
 | Path | What |
 | - | - |
 | [specification/draft/live.md](specification/draft/live.md) | The draft specification (v0.3) |
-| [go/](go) | Reference server and a headless client, on the Go MCP SDK and pion |
-| [ts/](ts) | Client library and a browser demo host, on the TypeScript MCP SDK |
+| [go/](go) | Reference server, a headless client, and a realtime-model bridge, on the Go MCP SDK and pion |
+| [ts/](ts) | Client library, server helpers and a demo server on the TypeScript MCP SDK, and a browser demo host |
 | [conformance/requirements.yaml](conformance/requirements.yaml) | Every normative statement mapped to the tests that cover it |
 | [bench/](bench) | Measurements: live sessions against snapshot polling, loss, alignment, interop |
 | [docs/threat-model.md](docs/threat-model.md) | Threats and mitigations |
+| [docs/sdk-feedback.md](docs/sdk-feedback.md) | What came up on the official SDKs |
 | [docs/notes.zh.md](docs/notes.zh.md), [docs/roadmap.zh.md](docs/roadmap.zh.md) | Background, decisions and roadmap (Chinese) |
 
 ## Tests
 
 ```sh
-cd go && go test ./...      # end to end over MCP and WebRTC; needs FFmpeg
-cd ts && npm test           # client library
+cd go && go test ./...      # end to end over MCP and WebRTC, and the model bridge; needs FFmpeg
+cd ts && npm test           # client and server packages, demo host; interop tests need the Go binaries in bin/
 ```
 
 ## License

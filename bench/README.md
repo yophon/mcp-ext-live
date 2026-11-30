@@ -97,12 +97,28 @@ extension, so that a consumer can align video, audio and text records.
 - `requestVideoFrameCallback` metadata did not include `captureTime` in Edge 157.
 - Text records carry their own capture time (`ts`), and arrived 1 ms after capture at the median.
 
+### Feeding a realtime model
+
+`live-bridge` decodes a session with FFmpeg and sends it in the Gemini Live API's message shapes:
+JPEG frames, 16 kHz 16-bit mono PCM, and text records batched once a second. Against a local
+stand-in that decodes each JPEG and reads the test pattern's barcode:
+
+| Frames per second sent | Capture to arrival at the model, per frame | Audio sent |
+| - | - | - |
+| 2 (test) | 470–540 ms | ~32 KB/s |
+| 1 (command line) | ~0.95–1.0 s | ~32 KB/s |
+
+Most of that time is FFmpeg's frame-rate filter, which holds a frame until its interval ends; the
+first version, without low-delay input flags, took about 1.5 s. Not measured against the real API.
+
 ### Interoperability
 
 - **Generic WHIP client.** FFmpeg's built-in WHIP muxer, which knows nothing about MCP, pushed Opus
   audio into an `open_audio_meter` session using only the URL from the live target: 384 packets in
   8 seconds reached the server. Its connection carries no data channel, so it does not receive the
   `levels` records.
+- **Two server SDKs.** The same tools on the TypeScript SDK (`@modelcontextprotocol/server`) open
+  sessions on the Go media endpoint; the Go client and the browser host received media through them.
 - **Two client implementations.** The Go client (pion) and the TypeScript browser client connect to
   the same server. The Go client maps media to tracks by the `msid` track identifier the server sets.
   The browser does not expose that identifier as the remote track's `id`; the TypeScript client maps

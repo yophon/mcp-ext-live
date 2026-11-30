@@ -69,8 +69,9 @@ export function previewRequest(model: string, effort: string, content: Anthropic
  * this page can read it, so use it only on a page you trust.
  */
 export async function askClaude(apiKey: string, model: string, effort: 'low' | 'medium' | 'high',
-  content: Anthropic.Beta.BetaContentBlockParam[]): Promise<string> {
-  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+  content: Anthropic.Beta.BetaContentBlockParam[], baseURL?: string): Promise<string> {
+  // baseURL is for tests against a local stand-in for the API.
+  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 0, ...(baseURL ? { baseURL } : {}) });
   try {
     const response = await client.beta.messages.create({
       model,

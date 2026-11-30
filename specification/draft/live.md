@@ -499,13 +499,19 @@ In this repository:
 - **Server** ([`go/`](../../go)), on the Go MCP SDK and pion: protocol helpers, a media endpoint
   with WHEP and WHIP, sessions with expiry and device consent, and a demo server with test pattern,
   screen and audio meter tools.
+- **Server on the TypeScript SDK**: server helpers shaped like the SDK's own extensions
+  (`LiveExtension` with `attach(mcp)`) and a demo server on `@modelcontextprotocol/server`, using the
+  Go media endpoint. Tested with the TypeScript client and the Go client.
 - **Clients**: a TypeScript library and browser demo host ([`ts/`](../../ts)) on the TypeScript MCP
   SDK, and a headless Go client used by the tests and measurements.
+- **A bridge to realtime models** (`go/bridge`, `cmd/live-bridge`) that feeds a session to the Gemini
+  Live API's WebSocket protocol, tested against a local stand-in.
 - **Tests** that exercise the normative statements, listed in
   [`conformance/requirements.yaml`](../../conformance/requirements.yaml).
 - **Measurements** in [`bench/`](../../bench).
 
-No official SDK branch yet.
+These are packages next to the SDKs, not branches of them. Implementing on both SDKs surfaced
+limitations recorded in [`docs/sdk-feedback.md`](../../docs/sdk-feedback.md).
 
 ## Open Questions
 

@@ -48,7 +48,7 @@ requirements:
   - id: LIVE-TOOL-1
     level: SHOULD
     text: Servers annotate every tool that can return a live target.
-    checks: ["go:demo/TestToolAnnotation"]
+    checks: ["go:demo/TestToolAnnotation", "ts:interop: TS MCP server, Go media endpoint / advertises the extension and annotates live tools"]
     status: covered
 
   # --- Live request ---
@@ -271,7 +271,7 @@ requirements:
   - id: LIVE-BC-1
     level: SHOULD
     text: Servers omit tools annotated only true for requests that did not declare the extension.
-    checks: ["go:demo/TestUndeclaredClient"]
+    checks: ["go:demo/TestUndeclaredClient", "ts:interop: TS MCP server, Go media endpoint / hides live-only tools and answers -32021 without the extension"]
     status: covered
 
   # --- Rules imported from the files extension (Targets and Security) ---

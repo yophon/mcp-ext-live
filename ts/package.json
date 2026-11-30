@@ -7,11 +7,12 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build -w @yophon/mcp-ext-live-client && npm run build -w demo-host",
-    "test": "npm test -w @yophon/mcp-ext-live-client",
+    "build": "npm run build -w @yophon/mcp-ext-live-client && npm run build -w @yophon/mcp-ext-live-server && npm run build -w demo-host",
+    "test": "npm test -w @yophon/mcp-ext-live-client && npm test -w @yophon/mcp-ext-live-server && npm test -w demo-host",
     "typecheck": "tsc -p packages/client && tsc -p apps/demo-host --noEmit",
     "bench:browser": "node scripts/browser-bench.mjs",
-    "demo": "node scripts/demo.mjs"
+    "demo": "node scripts/demo.mjs",
+    "ts-server": "node scripts/ts-server.mjs"
   },
   "devDependencies": {
     "playwright-core": "1.65.1",
