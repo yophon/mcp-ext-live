@@ -321,11 +321,18 @@ func Connect(ctx context.Context, t live.Target, opts Options) (*Session, error)
 		return nil, &HTTPError{Status: resp.StatusCode, Body: string(body)}
 	}
 	loc := resp.Header.Get("Location")
-	if base, err := url.Parse(offer.URL); err == nil {
-		if ref, err := url.Parse(loc); err == nil {
-			loc = base.ResolveReference(ref).String()
-		}
+	base, _ := url.Parse(offer.URL)
+	ref, err := url.Parse(loc)
+	if err != nil || base == nil {
+		_ = pc.Close()
+		return nil, fmt.Errorf("bad session URL %q", loc)
 	}
+	abs := base.ResolveReference(ref)
+	if abs.Scheme != base.Scheme || abs.Host != base.Host {
+		_ = pc.Close()
+		return nil, fmt.Errorf("session URL %s is not on the offer's origin", abs.Host)
+	}
+	loc = abs.String()
 	s.location = loc
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: string(body)}); err != nil {
 		_ = pc.Close()

@@ -65,6 +65,15 @@ export function validateTarget(t: LiveTarget, policy: TargetPolicy = {}): string
         errs.push(`${where}: header ${name} not allowed on this target`);
     }
     if (o.path != null && !PATH.test(o.path)) errs.push(`${where}: invalid path`);
+    if (o.path != null) {
+      // A path target inherits the MCP address's scheme; over http only on loopback by allowlist.
+      if (!policy.mcpUrl) errs.push(`${where}: path target without an MCP address`);
+      else {
+        const m = new URL(policy.mcpUrl);
+        if (m.protocol === 'http:' && !(policy.allowHttpLoopback && classifyHost(m.hostname) === 'loopback'))
+          errs.push(`${where}: path target over http`);
+      }
+    }
     if (o.url != null) {
       let u: URL;
       try {

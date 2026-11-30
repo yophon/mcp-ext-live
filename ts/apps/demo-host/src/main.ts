@@ -1,6 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import {
-  checkGrants, connectLive, decodeBarcode, liveCapabilities, liveRequestMeta, serverSettingsFrom, supportsLive,
+  checkGrants, connectLive, decodeBarcode, EXTENSION_ID, liveCapabilities, liveRequestMeta, serverSettingsFrom, supportsLive,
   targetsFromResult, validateTarget, type LiveConnection, type LiveRequest, type LiveTarget, type TargetPolicy,
 } from '@yophon/mcp-ext-live-client';
 import { askClaude, buildContent, grabFrame, previewRequest, type Sample } from './model.js';
@@ -58,7 +58,9 @@ async function connect() {
     tools.map((t) => `• ${t.name} — ${t.description ?? ''}`).join('\n');
   const sel = $<HTMLSelectElement>('tool');
   sel.innerHTML = '';
-  for (const t of tools.filter((t) => t.name.startsWith('open_'))) sel.add(new Option(t.name, t.name));
+  // Tools that open live sessions say so in their _meta (Tool Annotation).
+  const liveTools = tools.filter((t) => (t._meta as Record<string, unknown> | undefined)?.[EXTENSION_ID]);
+  for (const t of liveTools) sel.add(new Option(t.name, t.name));
   sel.value = params.get('tool') ?? (tools.some((t) => t.name === 'open_test_pattern') ? 'open_test_pattern' : sel.value);
   // Do not use the extension with a server that did not advertise it.
   $<HTMLButtonElement>('open').disabled = sel.options.length === 0 || !supportsLive(client.getServerCapabilities() as never);
@@ -325,6 +327,7 @@ if (params.get('auto')) {
       records: recordsSeen, recordGaps: gapsSeen,
       recordLatencyMs: recordLatencies.length ? { p50: percentile(recordLatencies, 50), p95: percentile(recordLatencies, 95) } : null,
       mediaTrackIds: conn ? [...conn.media.keys()] : [],
+      mappedBy: conn ? Object.fromEntries(conn.mappedBy) : {},
       removedCandidates: conn?.removedCandidates ?? [],
       problems: [...$('problems').children].map((li) => li.textContent),
     };

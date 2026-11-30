@@ -155,6 +155,8 @@ type Manager struct {
 	// LossRate drops this fraction of outgoing media packets, to observe
 	// behavior under loss. Zero in normal use.
 	LossRate float64
+	// ConnectDeadline ends a session that nobody connects to within this time.
+	ConnectDeadline time.Duration
 	// OneWayDelay holds outgoing media back by this long, to simulate a
 	// network path. Zero in normal use.
 	OneWayDelay time.Duration
@@ -171,7 +173,8 @@ type Manager struct {
 func NewManager(baseURL string) *Manager {
 	return &Manager{
 		BaseURL: baseURL, Consent: ConsentAuto, ConsentTimeout: 60 * time.Second, MaxSessions: 4,
-		Logger: slog.Default(), sessions: map[string]*Session{}, pending: map[string]*pendingConsent{},
+		ConnectDeadline: 30 * time.Second,
+		Logger:          slog.Default(), sessions: map[string]*Session{}, pending: map[string]*pendingConsent{},
 	}
 }
 
@@ -214,6 +217,13 @@ func (m *Manager) Open(ctx context.Context, spec Spec) (live.Target, error) {
 		}
 	}
 	s.timer = time.AfterFunc(spec.TTL, func() { m.end(s, "expired") })
+	if m.ConnectDeadline > 0 && m.ConnectDeadline < spec.TTL {
+		time.AfterFunc(m.ConnectDeadline, func() {
+			if s.State() == StateReady {
+				m.end(s, "never-connected")
+			}
+		})
+	}
 	m.mu.Lock()
 	m.sessions[s.ID] = s
 	m.mu.Unlock()
@@ -385,8 +395,18 @@ func (m *Manager) connect(w http.ResponseWriter, r *http.Request, transport stri
 
 	answer, err := m.answer(s, string(offer))
 	if err != nil {
+		// A bad offer does not end the session; the client may try again.
 		m.Logger.Warn("answer failed", "id", s.ID, "err", err)
-		m.end(s, "negotiation-failed")
+		s.mu.Lock()
+		pc := s.pc
+		s.pc = nil
+		if s.state == StateConnected {
+			s.state = StateReady
+		}
+		s.mu.Unlock()
+		if pc != nil {
+			_ = pc.Close()
+		}
 		http.Error(w, "negotiation failed: "+err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -509,7 +529,12 @@ func (m *Manager) answer(s *Session, offer string) (string, error) {
 		case webrtc.PeerConnectionStateConnected:
 			m.startSources(s, media)
 		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed:
-			m.end(s, "transport-closed")
+			s.mu.Lock()
+			current := s.pc == pc
+			s.mu.Unlock()
+			if current {
+				m.end(s, "transport-closed")
+			}
 		}
 	})
 

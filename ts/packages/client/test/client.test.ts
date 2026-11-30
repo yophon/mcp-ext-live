@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   checkGrants, classifyHost, decodeBarcode, filterCandidates, liveRequestMeta, parseRecord,
   SequenceTracker, targetsFromResult, validateTarget, EXTENSION_ID, pickOffer, supportsLive, type LiveTarget,
+  offerHeaders, sessionUrl, validateIceServers,
 } from '../src/index.js';
 
 const NOW = Date.parse('2026-12-01T10:00:00Z');
@@ -175,5 +176,37 @@ describe('capability and offer selection', () => {
     ] });
     expect(pickOffer(t)?.type).toBe('whep');
     expect(pickOffer(target({ transports: [{ type: 'moq', url: 'https://m.example.com/moq', credentials: 'omit' }] }))).toBeUndefined();
+  });
+});
+
+describe('credentials, session URL and ICE servers', () => {
+  it('attaches the MCP Authorization header only for include offers (files Credentials rule)', () => {
+    const omit = { type: 'whep', url: 'https://m.example.com/w', credentials: 'omit' as const, headers: { 'X-A': '1' } };
+    expect(offerHeaders(omit, 'Bearer t')).toEqual({ 'X-A': '1' });
+    expect(offerHeaders({ ...omit, credentials: 'include' }, 'Bearer t')).toEqual({ 'X-A': '1', Authorization: 'Bearer t' });
+    expect(offerHeaders({ ...omit, credentials: 'include' })).toEqual({ 'X-A': '1' });
+  });
+  it('keeps the session URL on the offer origin', () => {
+    expect(sessionUrl('/live/a/b/conn', 'https://m.example.com/live/a/b/whep').toString()).toBe('https://m.example.com/live/a/b/conn');
+    expect(() => sessionUrl('https://evil.example.com/x', 'https://m.example.com/live/a/b/whep')).toThrow(/origin/);
+  });
+  it('checks STUN and TURN hosts against the policy (LIVE-SEC-5)', () => {
+    expect(validateIceServers([{ urls: ['stun:stun.example.com:3478', 'turns:turn.example.com:443?transport=tcp'] }])).toEqual([]);
+    expect(validateIceServers([{ urls: ['turn:10.0.0.5:3478'] }]).join()).toMatch(/private/);
+    expect(validateIceServers([{ urls: ['turn:10.0.0.5:3478'] }], { allowNetworks: ['private'] })).toEqual([]);
+    expect(validateIceServers([{ urls: ['stun:[::1]:3478'] }]).join()).toMatch(/loopback/);
+    expect(validateIceServers([{ urls: ['http://x.example.com'] }]).join()).toMatch(/not a stun/);
+  });
+});
+
+describe('path targets (files Resolving path)', () => {
+  const t = () => target({ transports: [{ type: 'whep', path: '/live/a/b/whep', credentials: 'omit' }] });
+  it('accepts a path target under an https MCP address', () => {
+    expect(validateTarget(t(), { now: NOW, mcpUrl: 'https://m.example.com/mcp' })).toEqual([]);
+  });
+  it('rejects a path target over http unless on loopback by allowlist', () => {
+    expect(validateTarget(t(), { now: NOW, mcpUrl: 'http://m.example.com/mcp' }).join()).toMatch(/over http/);
+    expect(validateTarget(t(), { now: NOW, mcpUrl: 'http://127.0.0.1:8090/mcp', allowHttpLoopback: true })).toEqual([]);
+    expect(validateTarget(t(), { now: NOW }).join()).toMatch(/without an MCP address/);
   });
 });

@@ -203,6 +203,34 @@ func (r *TrackRequest) param(name string) int {
 	return 0
 }
 
+// Annotate marks a tool as opening live sessions with the given tracks.
+func Annotate(t *mcp.Tool, caps []TrackCapability, only bool) {
+	if t.Meta == nil {
+		t.Meta = mcp.Meta{}
+	}
+	tm := ToolMeta{Only: only}
+	for _, c := range caps {
+		tm.Tracks = append(tm.Tracks, ToolTrack{Kind: c.Kind, Direction: c.Direction})
+	}
+	t.Meta[ExtensionID] = tm
+}
+
+// ToolMetaFrom reads a tool's live annotation, if any.
+func ToolMetaFrom(t *mcp.Tool) (*ToolMeta, bool) {
+	if t == nil || t.Meta == nil {
+		return nil, false
+	}
+	raw, ok := t.Meta[ExtensionID]
+	if !ok {
+		return nil, false
+	}
+	var tm ToolMeta
+	if remarshal(raw, &tm) != nil {
+		return nil, false
+	}
+	return &tm, true
+}
+
 // Attach adds a live target to a tool result's _meta.
 func Attach(res *mcp.CallToolResult, t Target) {
 	if res.Meta == nil {

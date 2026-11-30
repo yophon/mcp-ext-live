@@ -113,9 +113,9 @@ func RunTestPattern(ctx context.Context, sessionID string, p VideoParams, emit f
 	}, emit)
 }
 
-// RunScreen captures the screen with ffmpeg and encodes it to VP8. The capture
-// time is approximated by the time an encoded frame arrives, which includes the
-// encoder's delay.
+// RunScreen captures the screen with ffmpeg and encodes it to VP8. FFmpeg does
+// not report when each frame was grabbed, so frames carry no capture time and
+// no capture time header extension is sent for them.
 func RunScreen(ctx context.Context, p VideoParams, emit func(Frame)) error {
 	var in []string
 	switch runtime.GOOS {
@@ -139,7 +139,7 @@ func RunScreen(ctx context.Context, p VideoParams, emit func(Frame)) error {
 		return fmt.Errorf("start ffmpeg: %w", err)
 	}
 	defer func() { _ = cmd.Wait() }()
-	return readIVF(ctx, stdout, p.Fps, func(uint64) time.Time { return time.Now() }, emit)
+	return readIVF(ctx, stdout, p.Fps, func(uint64) time.Time { return time.Time{} }, emit)
 }
 
 func vp8Args(p VideoParams) []string {

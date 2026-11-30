@@ -47,7 +47,9 @@ video codec sends only what changed. On loopback, polling can exceed the live fr
 times the bandwidth; that is the one case where polling looks good.
 
 Polling more often in parallel would raise its frame rate and multiply both the bandwidth and the
-server's work, and it still could not tell the caller when something changed.
+server's work. Latency per frame differs little: about 7 ms in favor of the live session at every
+round trip, mostly the cost of encoding a JPEG and base64 per poll. The size difference depends on
+the content: the test pattern is easy for a video codec, and a q80 JPEG of each frame is not.
 
 ### Lower resolution, loopback
 
@@ -64,7 +66,9 @@ server's work, and it still could not tell the caller when something changed.
 | 2% | 29.8 | 1,074 | 5.4 / 8.0 ms |
 | 10% | 27.0 | 977 | 5.6 / 8.6 ms |
 
-Lost packets are recovered by NACK retransmission or skipped; latency does not build up.
+Loss was injected in the sender, on loopback (0 ms round trip), so retransmissions arrive at once.
+"Frames with their last packet received" is not the same as frames the receiver could decode; this
+shows that latency does not build up under loss, not how a real lossy path looks.
 
 ### In a browser, glass to glass
 
@@ -88,7 +92,8 @@ extension, so that a consumer can align video, audio and text records.
   browser exposes it through `RTCRtpReceiver.getSynchronizationSources()[].captureTimestamp`
   (NTP time). Compared with the barcode of the frame being presented, the difference had a median
   of 1 ms. At the 5th percentile it was one frame (34 ms at 30 fps), because the synchronization
-  source reflects the most recent frame received, not the one being drawn.
+  source reflects the most recent frame received, not the one being drawn. Server and browser shared
+  one machine and one clock, so this says nothing about clock skew between machines.
 - `requestVideoFrameCallback` metadata did not include `captureTime` in Edge 157.
 - Text records carry their own capture time (`ts`), and arrived 1 ms after capture at the median.
 
@@ -99,8 +104,9 @@ extension, so that a consumer can align video, audio and text records.
   8 seconds reached the server. Its connection carries no data channel, so it does not receive the
   `levels` records.
 - **Two client implementations.** The Go client (pion) and the TypeScript browser client connect to
-  the same server, and the browser exposes media track IDs equal to the `Track.id` values in the live
-  target.
+  the same server. The Go client maps media to tracks by the `msid` track identifier the server sets.
+  The browser does not expose that identifier as the remote track's `id`; the TypeScript client maps
+  by the `mid` of the transceiver it created for each track, which is what the draft now specifies.
 
 ## Reproducing
 

@@ -69,6 +69,12 @@ export interface LiveTarget {
   transports: TransportOffer[];
 }
 
+/** The annotation a server puts in a tool definition's _meta. */
+export interface ToolMeta {
+  tracks: { kind: Kind; direction: Direction }[];
+  only?: boolean;
+}
+
 /** One text or data record, one data channel message. */
 export interface LiveRecord<T = unknown> {
   ts: number;

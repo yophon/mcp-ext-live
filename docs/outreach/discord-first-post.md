@@ -20,12 +20,13 @@ Why not the files extension or `resources/stream`: both assume a known size and 
 integrity check, which a live stream does not have, and both are request and response over TCP.
 
 What exists:
-- Draft spec, 2 revisions: <link to specification/draft/live.md>
+- Draft spec, 3 revisions: <link to specification/draft/live.md>
 - Reference server on the Go SDK + pion, a TypeScript client and a browser demo host on the TS SDK,
   end-to-end tests mapped to every MUST/SHOULD: <link to repo>
-- Measurements (one machine, simulated network): at a 60 ms round trip a live session holds 30 fps
-  at ~1.1 Mbit/s, while polling a screenshot tool gets ~12 fps at ~5.4 Mbit/s. FFmpeg's WHIP muxer
-  can push into a session with nothing but the URL: <link to bench/README.md>
+- Measurements (one machine, simulated network, synthetic test pattern): at a 60 ms round trip a
+  live session holds 30 fps at ~1.1 Mbit/s, while polling a screenshot tool gets ~12 fps at
+  ~5.4 Mbit/s; per-frame latency is similar. FFmpeg's WHIP muxer can push into a session with nothing
+  but the URL: <link to bench/README.md>
 
 Questions I could use input on:
 1. Scope, as above.

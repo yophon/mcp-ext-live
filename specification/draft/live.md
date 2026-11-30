@@ -1,7 +1,7 @@
 # Live Sessions Extension
 
 - **Identifier**: `io.github.yophon/live`
-- **Status**: Draft v0.2, third-party, not proposed as a SEP, not associated with a Working Group yet
+- **Status**: Draft v0.3, third-party, not proposed as a SEP, not associated with a Working Group yet
 - **Revision**: none (initial)
 
 > [!IMPORTANT]
@@ -38,6 +38,17 @@ instead of defining its own.
   congestion control, and the ability to drop late frames.
 - **Every server would otherwise invent its own side channel**, so no host could support them all.
 
+## Alternatives Considered
+
+| Alternative | What it lacks for live content |
+| - | - |
+| A tool that returns a WHEP URL in `structuredContent` or a `resource_link` | Nothing tells a host that the URL is a live session, which tracks it has, how long it lasts, or that it should show a consent and stop control. Each server would describe it differently, and the URL would sit in model-visible content, which the files extension forbids for targets. Ceilings, expiry and the security rules below would be per-server conventions. |
+| Polling a snapshot tool | One frame per round trip, each a full image; nothing for audio, and no way to know when something changed without asking again. See the measurements in the reference implementation. |
+| The files extension's download targets, or SEP-2532 `resources/stream` | Built for finite content: a known `size`, a whole-file digest, and a client that aborts past `size`. A live stream has none of these, and an HTTP response over TCP stalls on loss instead of dropping late data. This extension uses download targets for finite clips and recordings. |
+| MCP Apps with a player in an iframe | Solves display, not negotiation: the app still needs a session, its tracks and a URL from somewhere, and models and non-UI hosts get nothing. An app can play a live target. |
+| Events (`io.modelcontextprotocol/events`) | Right for low-rate events that must not be lost, wrong for 30 frames per second of video. Recommended alongside this extension. |
+| A new MCP transport that carries media | Mixes control and data, and every SDK would need a media stack. This extension leaves media to WebRTC, WHIP and WHEP, which already have implementations. |
+
 ## Terms
 
 - **Client, Host, Gateway**: As in the files extension.
@@ -52,8 +63,9 @@ instead of defining its own.
 
 ### Capabilities
 
-Clients declare the extension in the `io.modelcontextprotocol/clientCapabilities` metadata of every
-request that may need it, including `tools/list`:
+Clients **MUST** declare the extension in the `io.modelcontextprotocol/clientCapabilities` metadata
+of every request that may need it, including `tools/list`, as the files extension requires for its
+own:
 
 ```json
 {
@@ -91,13 +103,41 @@ The settings object has the following fields:
   `send` if it can send client-to-server tracks. Absent means `["receive"]`.
 - `kinds` _(optional, clients only)_: The track kinds the client can handle. Absent means all kinds.
 - `maxSessions` _(optional, servers only)_: The number of sessions the server allows one principal
-  to hold at once.
+  to hold at once. The principal is the identity the server authenticated on the MCP request, or, for
+  a server without authentication, whatever the server uses to tell callers apart.
 - `revision` _(optional)_: As in the files extension. A peer that receives a `revision` it does not
   know **SHOULD NOT** enable the extension.
 
 Receivers **MUST** ignore fields they do not recognize in these settings.
 
+The client's settings bind the server: servers **MUST NOT** grant a track whose kind is not in the
+client's `kinds` (when present) or whose direction is not in its `directions`, and **MUST NOT** offer
+a transport type that is not in the client's `transports`.
+
 Clients **MUST NOT** use this extension with a server that did not advertise it.
+
+### Tool Annotation
+
+A server marks each tool that can open live sessions in the tool definition's `_meta`, so that hosts
+and models know before calling it which tracks it may open:
+
+```json
+{
+  "name": "watch_screen",
+  "description": "Show this computer's screen.",
+  "inputSchema": { "type": "object" },
+  "_meta": {
+    "io.github.yophon/live": {
+      "tracks": [{ "kind": "video", "direction": "receive" }],
+      "only": true
+    }
+  }
+}
+```
+
+`tracks` lists the kinds and directions the tool may open; `only` is `true` when the tool does nothing
+useful without the extension. Servers **SHOULD** annotate every tool that can return a live target.
+Hosts **MAY** use the annotation to ask for consent before the call, or to hide tools from models.
 
 ### Flow
 
@@ -171,6 +211,10 @@ A live request is a ceiling, not a demand. Servers:
 - **MUST NOT** grant a track parameter above what the request asked for, where the request set it.
 - **MAY** grant less than requested, including fewer tracks, to follow their own policy.
 - **MUST** report what they granted in the live target.
+- **MUST NOT** set `expiresAt` later than `maxDurationMs` after the request, when the request sets it.
+
+The request's `transports` orders the client's preference among the types in its settings; types not
+in the settings are ignored.
 
 ### Live Target
 
@@ -252,7 +296,8 @@ interface TransportOffer {
 Servers:
 
 - **MUST** add a live target only to the result of a call whose request declared the extension.
-- **MUST** set `expiresAt`, and **MUST** end the session at that time.
+- **MUST** set `expiresAt`, and **MUST** end the session at that time. Unlike a files extension
+  target, where `expiresAt` is the last time a transfer may start, here it ends the session.
 - **SHOULD** report in `granted` the values the session actually uses, which can be lower than
   the ceilings, for example a width rounded down for the encoder.
 - **MUST NOT** list a target before its media endpoint accepts connections.
@@ -273,15 +318,29 @@ Servers **SHOULD** authorize a connection by an unguessable, session-scoped URL 
 it is, and the files extension does not allow an `Authorization` header in a target. The files
 extension's Secret URLs rule applies to these URLs.
 
+Credentials are as in the files extension: with `include`, the client attaches the `Authorization`
+credential it sends on MCP requests to that MCP address, and nothing else; with `omit`, none. In both
+cases clients **MUST NOT** send cookies or other ambient credentials. `headers` and credentials apply
+to every request the client makes for the session: the offer `POST`, and `PATCH` and `DELETE` on the
+session URL.
+
+The session URL from the answer's `Location` header is part of the target: clients **MUST** resolve
+it against the offer URL and **MUST** reject it if its origin differs from the offer URL's.
+
 #### `whep`
 
 For sessions whose tracks all have `direction: "receive"`. The client follows
-[WHEP](https://datatracker.ietf.org/doc/draft-ietf-wish-whep/): it sends an SDP offer by `POST` to
-the target, applies the SDP answer, and ends the session with `DELETE` on the session URL the
-`Location` header returns.
+[WHEP, draft-ietf-wish-whep-05](https://datatracker.ietf.org/doc/draft-ietf-wish-whep/05/): it sends an
+SDP offer by `POST` to the target, applies the SDP answer, and ends the session with `DELETE` on the
+session URL the `Location` header returns.
 
-- Media tracks are carried as WebRTC media. Servers **MUST** set each media stream track's `id`, or
-  the SDP `msid` track identifier, to the `Track.id`.
+- Media tracks are carried as WebRTC media. The client adds one transceiver per receive media track,
+  in the order the tracks appear in the target, and maps each incoming track to its `Track` by the
+  `mid` of the transceiver it created for it. Servers **MUST** also set the SDP `msid` track
+  identifier to the `Track.id`, for clients that map by it; browsers do not expose it as the remote
+  track's `id`, so browser clients map by `mid`.
+- A malformed or unacceptable offer gets `400 Bad Request` and does not end the session; the client
+  may try again.
 - Text and data tracks are carried on WebRTC data channels whose label is the `Track.id`. The client
   creates them before making its offer, one per text or data track: ordered and reliable when
   `reliable` is `true`, unordered with no retransmissions otherwise. Servers **MUST** close a data
@@ -294,18 +353,23 @@ the target, applies the SDP answer, and ends the session with `DELETE` on the se
 
 #### `whip`
 
-For sessions with at least one `direction: "send"` track. The client follows
-[WHIP (RFC 9725)](https://www.rfc-editor.org/rfc/rfc9725) toward the target. Receive tracks in the
-same session flow back on the same peer connection.
+For sessions with at least one `direction: "send"` track. The client follows the signaling of
+[WHIP (RFC 9725)](https://www.rfc-editor.org/rfc/rfc9725) toward the target. Unlike RFC 9725, which
+describes ingest only, receive tracks of the same session (media, and text or data on data channels)
+flow back on the same peer connection, so a WHIP endpoint that implements only the RFC may reject
+such offers. A session whose only tracks are `send` media is plain WHIP; FFmpeg's WHIP muxer can push
+to one.
 
 ### Timing
 
-Every item on every track has a capture time, so that a consumer can align tracks, for example to
-find which frame was on screen when a line of terminal output appeared.
+Items carry the time they were captured, when the server knows it, so that a consumer can align
+tracks, for example to find which frame was on screen when a line of terminal output appeared.
 
 - For video and audio, servers **MUST** send RTCP sender reports, and **SHOULD** send the
   absolute capture time RTP header extension
-  (`http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time`) when the offer includes it.
+  (`http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time`) when the offer includes it and
+  they know the capture time. Servers **MUST NOT** put another time, such as the time a frame left
+  the encoder, in that extension.
   The header extension carries the time the frame was captured, which a sender report cannot: a
   sender report maps RTP time to the time of sending.
 - Because the client makes the offer, the extension is only available if the client offers it.
@@ -332,7 +396,9 @@ A session ends when any of the following happens:
 - the client sends `DELETE` to the session URL;
 - `expiresAt` passes;
 - the server ends it, for example because the user stopped it on the device;
-- the transport fails and is not restored.
+- the transport fails and is not restored;
+- nobody connects within a time the server chooses (servers **SHOULD** end such sessions well before
+  `expiresAt`, so that an abandoned session does not keep capturing or hold a `maxSessions` slot).
 
 Servers **MUST** release the session's resources when it ends, and **MUST** refuse new connections
 for an ended session with `410 Gone`. `DELETE` on the session URL ends the whole session, not only
@@ -363,6 +429,8 @@ A gateway **MAY** pass a live target through unchanged if every offer has `crede
 remove it and remove the target if no offer is left. A gateway that relays media is a client of the
 original media endpoint and a media endpoint to its caller. It **MAY** set an earlier `expiresAt`
 and **MUST NOT** set a later one. Gateways **MUST NOT** forward their caller's credential upstream.
+The files extension's gateway rules for `path` targets apply: a gateway that presents several servers
+at one MCP address **MUST** replace every `path` offer.
 
 ### Errors
 
@@ -391,9 +459,23 @@ device, and **SHOULD** restrict `omit` targets for `send` tracks to an allowlist
 
 ### Network Reach
 
-WebRTC can connect to addresses the server or the ICE servers name. Clients **MUST** apply the files
-extension's Addresses rule to the target URL and to the ICE candidates they connect to, except where
-an operator allowlist permits, for example, a local network.
+A transport offer lets the server influence where the client sends traffic in four ways: the offer
+URL, the session URL, the ICE servers, and the candidates in the answer. ICE connectivity checks
+also send STUN requests to every remote candidate, so a server can make a client send small UDP
+packets to an address of its choice.
+
+- Clients **MUST** apply the files extension's Addresses rule to the offer URL and the session URL.
+- Clients **MUST** either apply the same rule to the hosts in `iceServers` URLs, or ignore
+  `iceServers` and use ICE servers the host chose.
+- Clients **SHOULD** remove remote candidates whose address the rule forbids before applying the
+  answer. Browsers cannot filter peer-reflexive candidates or the checks ICE sends to them, so this
+  reduces the risk without removing it.
+- Hosts that cannot accept that residual risk **SHOULD** connect with relayed candidates only
+  (`iceTransportPolicy: "relay"`) through TURN servers the host chose, so that all media goes
+  through a server the host trusts.
+
+An operator allowlist may permit loopback and local-network addresses, which a device on the same
+network needs.
 
 ### Content Aimed at the Model
 
@@ -407,8 +489,8 @@ and error reports.
 
 ## Backward Compatibility
 
-The extension is optional. Servers **SHOULD** omit tools that only open live sessions, or list a
-variant that returns a snapshot instead, for requests that did not declare the extension.
+The extension is optional. Servers **SHOULD** omit tools annotated with `only: true`, or list a variant
+that returns a snapshot instead, for requests that did not declare the extension.
 
 ## Reference Implementation
 
@@ -433,10 +515,10 @@ No official SDK branch yet.
    type can be added when the protocol and browser support settle.
 3. **WebSocket.** A transport for clients that cannot run WebRTC, carrying records and encoded media
    over one WebSocket, at the cost of head-of-line blocking.
-4. **Clock alignment.** Measured with the reference implementation: when the client offers the
-   capture time extension, the capture time a browser reports matched the frame's true capture time
-   with a median difference of 1 ms (see [`bench/`](../../bench)). Open: whether to require it, given
-   that browsers do not offer it by default.
+4. **Clock alignment.** On one machine, with one clock, the capture time a browser reports matched the
+   frame's true capture time with a median difference of 1 ms, and one frame at the 5th percentile
+   (see [`bench/`](../../bench)). That says nothing about clock skew between machines. Open: whether
+   to require the extension, given that browsers do not offer it by default.
 5. **Tasks.** Should a session be a Task, so that its lifecycle and cancellation follow the Tasks
    extension?
 6. **Quality changes mid-session.** A model may want more frames while something moves and fewer
@@ -456,11 +538,32 @@ No official SDK branch yet.
 11. **Consent takes time.** A server that asks a person on the device before opening a session keeps
     the tool call waiting, for up to a minute in the reference server. The Tasks extension may fit
     this better than a long `tools/call`.
-12. **Trickle ICE.** The reference implementation gathers all candidates before sending the offer and
+12. **Reconnecting.** A session ends when its transport fails. An ICE restart over `PATCH`, or a new
+    offer within a grace period, would let a client recover from a network change.
+13. **Records.** Records are JSON text, so `text` and `data` tracks differ only by name, and binary data
+    needs encoding. A binary record format, or a defined meaning for `data` tracks, may be needed.
+14. **Trickle ICE.** The reference implementation gathers all candidates before sending the offer and
     the answer, which adds about 150 ms to connecting. WHIP and WHEP allow trickling candidates with
     `PATCH`.
 
-## Changes Since the Initial Draft
+## Changes in v0.3
+
+After a review of v0.2 written from a working group member's point of view:
+
+- Alternatives considered.
+- Tool annotation in `_meta`, used for backward compatibility instead of tool names.
+- Network reach rewritten for WebRTC: ICE servers, the session URL, peer-reflexive candidates, and
+  relay-only connections with host-chosen TURN.
+- Credentials as in the files extension: `include` means the MCP `Authorization` header, never
+  cookies; headers and credentials cover `PATCH` and `DELETE`; the session URL stays on the offer's
+  origin.
+- Track mapping by `mid`; `msid` kept for clients that use it.
+- WHIP sessions with receive tracks described as going beyond RFC 9725; WHEP draft version pinned.
+- A malformed offer does not end a session; abandoned sessions end early.
+- Client settings bind the server; `maxDurationMs` bounds `expiresAt`; principal defined; `expiresAt`
+  difference from the files extension stated; capture time only when known.
+
+## Changes in v0.2
 
 - Data channels: the client creates them, one per text or data track.
 - One connection per session; `409` for a second offer and `410` for an ended session; `DELETE` ends

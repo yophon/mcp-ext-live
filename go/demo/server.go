@@ -83,7 +83,9 @@ func NewServer(backend media.Backend, defaultTTL time.Duration, maxSessions int)
 	}
 	for _, t := range openTools {
 		t := t
-		srv.AddTool(&mcp.Tool{Name: t.name, Description: t.description, InputSchema: openSchema},
+		tool := &mcp.Tool{Name: t.name, Description: t.description, InputSchema: openSchema}
+		live.Annotate(tool, t.caps, true)
+		srv.AddTool(tool,
 			func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				return openSession(ctx, req, t, backend, defaultTTL)
 			})
@@ -145,9 +147,10 @@ func NewServer(backend media.Backend, defaultTTL time.Duration, maxSessions int)
 			out := res.(*mcp.ListToolsResult)
 			kept := out.Tools[:0:0]
 			for _, tool := range out.Tools {
-				if !strings.HasPrefix(tool.Name, "open_") {
-					kept = append(kept, tool)
+				if tm, ok := live.ToolMetaFrom(tool); ok && tm.Only {
+					continue
 				}
+				kept = append(kept, tool)
 			}
 			out.Tools = kept
 			return out, nil

@@ -1,7 +1,8 @@
 # Traceability from the draft's normative statements to tests, in the spirit of
 # the MCP conformance repository's sep-NNNN.yaml files. Every MUST, MUST NOT,
-# SHOULD and SHOULD NOT in specification/draft/live.md (v0.2) is listed with
-# the checks that cover it, or with the reason it is not covered.
+# SHOULD and SHOULD NOT in specification/draft/live.md (v0.3) is listed with
+# the checks that cover it, or with the reason it is not covered. Rules the
+# draft imports from the files extension are listed too, under LIVE-FILES-*.
 #
 # Test references:
 #   go:<package>/<TestName>   -> go test ./<package> -run <TestName>
@@ -12,263 +13,312 @@
 # Status: covered | partial | excluded | gap
 
 spec: specification/draft/live.md
-version: v0.2
+version: v0.3
 requirements:
+  # --- Capabilities ---
   - id: LIVE-CAP-1
-    section: Capabilities
     level: SHOULD NOT
     text: A peer that receives a revision it does not know should not enable the extension.
     checks: ["ts:capability and offer selection / uses the extension only if the server advertises a known revision"]
     status: covered
-
   - id: LIVE-CAP-2
-    section: Capabilities
     level: MUST NOT
-    text: Clients must not use the extension with a server that did not advertise it.
+    text: Clients do not use the extension with a server that did not advertise it.
     checks: ["ts:capability and offer selection / uses the extension only if the server advertises a known revision", "host:Open is disabled unless supportsLive()"]
     status: covered
-
   - id: LIVE-CAP-3
-    section: Capabilities
     level: MUST
     text: Receivers ignore settings fields they do not recognize.
     checks: ["go:demo/TestUnknownSettingsFieldsIgnored"]
     status: covered
-    note: Server side only. The TypeScript client reads only the fields it knows.
+    note: Server side. The TypeScript client reads only the fields it knows.
+  - id: LIVE-CAP-4
+    level: MUST
+    text: Clients declare the extension on every request that may need it, including tools/list.
+    checks: ["host:the MCP client sends its capabilities on every request in the 2026-07-28 era"]
+    status: partial
+    note: Done by the SDK's per-request capability envelope; not asserted by a test.
+  - id: LIVE-CAP-5
+    level: MUST NOT
+    text: Servers do not grant kinds or directions the client did not declare, nor offer transports it did not list.
+    checks: ["go:live/TestGrantRespectsClientSettings", "go:live/TestChooseTransports", "go:demo/TestNoCommonTransport"]
+    status: covered
 
+  # --- Tool annotation ---
+  - id: LIVE-TOOL-1
+    level: SHOULD
+    text: Servers annotate every tool that can return a live target.
+    checks: ["go:demo/TestToolAnnotation"]
+    status: covered
+
+  # --- Live request ---
   - id: LIVE-REQ-1
-    section: Live Request
     level: MUST NOT
     text: Servers do not grant a parameter above what the request asked for.
     checks: ["go:live/TestGrantCeilings", "go:demo/TestCeilingsAndTarget", "ts:checkGrants / flags a grant above the request"]
     status: covered
-
   - id: LIVE-REQ-3
-    section: Live Request
     level: MUST
     text: Servers report what they granted in the live target.
     checks: ["go:demo/TestCeilingsAndTarget"]
     status: covered
+  - id: LIVE-REQ-4
+    level: MUST NOT
+    text: expiresAt is not later than maxDurationMs after the request.
+    checks: ["go:demo/TestExpiry"]
+    status: covered
 
+  # --- Live target ---
   - id: LIVE-TGT-1
-    section: Live Target
     level: MUST
     text: The server describes the result in content.
     checks: ["go:demo/TestGrantedReportsActual"]
     status: covered
-
   - id: LIVE-TGT-2
-    section: Live Target
     level: MUST
     text: A live target is added only to the result of a call whose request declared the extension.
     checks: ["go:demo/TestUndeclaredClient"]
     status: covered
-
   - id: LIVE-TGT-3
-    section: Live Target
     level: MUST
     text: Servers set expiresAt and end the session at that time.
     checks: ["go:demo/TestCeilingsAndTarget", "go:demo/TestExpiry", "ts:validateTarget / requires expiresAt in the future"]
     status: covered
-
   - id: LIVE-TGT-4
-    section: Live Target
     level: SHOULD
     text: granted reports the values the session actually uses.
     checks: ["go:demo/TestGrantedReportsActual"]
     status: covered
-
   - id: LIVE-TGT-5
-    section: Live Target
     level: MUST NOT
     text: A target is not listed before its media endpoint accepts connections.
     checks: ["go:demo/TestWatchAndDelete"]
-    status: covered
-    note: The test connects immediately after receiving the result.
-
+    status: partial
+    note: Only shown indirectly, by connecting immediately after the result arrives.
   - id: LIVE-TGT-6
-    section: Live Target
     level: MUST NOT
     text: A target is not included in content or structuredContent.
     checks: ["go:demo/TestCeilingsAndTarget"]
     status: covered
 
+  # --- Transport offers ---
   - id: LIVE-OFFER-1
-    section: Transport Offers
     level: MUST
     text: Clients ignore offers whose type they do not recognize.
     checks: ["ts:capability and offer selection / ignores offers of unknown types"]
     status: covered
-
   - id: LIVE-OFFER-2
-    section: Transport Offers
     level: SHOULD
     text: Servers authorize a connection by an unguessable session URL with credentials omit.
     checks: ["go:demo/TestGrantedReportsActual"]
     status: covered
-
-  - id: LIVE-OFFER-3
-    section: Transport Offers
+  - id: LIVE-OFFER-4
+    level: MUST NOT
+    text: Clients never send cookies or other ambient credentials; include means the MCP Authorization header only, on POST, PATCH and DELETE.
+    checks: ["ts:credentials, session URL and ICE servers / attaches the MCP Authorization header only for include offers"]
+    status: covered
+    note: The browser client always uses fetch credentials "omit". Fixed in v0.3 after a review found the v0.2 client sent cookies.
+  - id: LIVE-OFFER-5
     level: MUST
-    text: Every transport offer is a target under the files extension's Targets rules.
-    checks:
-      - "ts:validateTarget / requires https unless http on loopback is allowed"
-      - "ts:validateTarget / rejects userinfo, forbidden headers and both url and path"
-      - "ts:validateTarget / allows credentials include only on the MCP server origin"
-      - "ts:validateTarget / rejects proxy headers on include targets"
-    status: partial
-    note: Redirects are refused by the browser client (fetch redirect "error") without an automated test.
-
-  - id: LIVE-WHEP-1
-    section: whep
-    level: MUST
-    text: Servers set each media track's id (msid) to the Track.id.
-    checks: ["go:demo/TestWatchAndDelete", "bench:browser mediaTrackIds"]
+    text: Clients resolve the session URL against the offer URL and reject it if its origin differs.
+    checks: ["ts:credentials, session URL and ICE servers / keeps the session URL on the offer origin"]
     status: covered
 
+  # --- whep / whip ---
+  - id: LIVE-WHEP-1
+    level: MUST
+    text: Servers set the SDP msid track identifier to the Track.id; clients map media by the mid of the transceiver they created.
+    checks: ["go:demo/TestWatchAndDelete", "bench:browser mappedBy"]
+    status: covered
+    note: The Go client maps by msid (tested); the browser client maps by mid (measured; browsers do not expose msid as the track id).
   - id: LIVE-WHEP-2
-    section: whep
     level: MUST
     text: Servers close a data channel whose label names no text or data track.
     checks: ["go:demo/TestConnectionRules"]
     status: covered
-
   - id: LIVE-WHEP-3
-    section: whep
     level: MUST
     text: A second offer gets 409; an offer for an ended session gets 410.
     checks: ["go:demo/TestConnectionRules", "go:demo/TestWatchAndDelete"]
     status: covered
-
   - id: LIVE-WHEP-4
-    section: whep
     level: SHOULD
     text: Clients that want to align tracks offer the abs-capture-time header extension.
     checks: ["bench:Track alignment"]
     status: partial
     note: The TypeScript client turns it on; verified in a headless browser, not in an automated test.
+  - id: LIVE-WHEP-5
+    level: (behavior)
+    text: A malformed offer gets 400 and does not end the session.
+    checks: ["go:demo/TestBadOfferKeepsSession"]
+    status: covered
 
+  # --- Timing ---
   - id: LIVE-TIME-1
-    section: Timing
     level: MUST
     text: Servers send RTCP sender reports for video and audio.
     checks: ["go:demo/TestConnectionRules"]
     status: covered
-
   - id: LIVE-TIME-2
-    section: Timing
-    level: SHOULD
-    text: Servers send the capture time header extension when the offer includes it.
+    level: SHOULD / MUST NOT
+    text: Servers send the capture time extension when offered and the time is known, and never put another time in it.
     checks: ["go:demo/TestWatchAndDelete", "go:media/TestPatternCaptureTimes"]
-    status: covered
-
+    status: partial
+    note: The screen source sends no extension (its capture time is unknown); not asserted by a test.
   - id: LIVE-TIME-3
-    section: Timing
     level: MUST
     text: Receivers treat ts as the sender's clock.
     checks: []
     status: excluded
-    note: Not observable on the wire; it constrains how a receiver interprets times.
+    note: Not observable on the wire.
 
+  # --- Lifecycle ---
   - id: LIVE-LIFE-1
-    section: Lifecycle
     level: MUST
     text: Servers release the session's resources when it ends and refuse new connections with 410.
     checks: ["go:demo/TestConnectionRules", "go:demo/TestWatchAndDelete", "go:demo/TestExpiry", "go:demo/TestDeviceConsentAndStop"]
     status: covered
-
   - id: LIVE-LIFE-2
-    section: Lifecycle
     level: MUST NOT
     text: Ending a session does not depend on the MCP connection that opened it.
     checks: ["go:demo/TestSplitProcesses"]
     status: covered
+  - id: LIVE-LIFE-3
+    level: SHOULD
+    text: Servers end sessions nobody connects to well before expiresAt.
+    checks: ["go:demo/TestNeverConnected"]
+    status: covered
 
+  # --- Content for models, related extensions ---
   - id: LIVE-HOST-1
-    section: Content for Models
     level: SHOULD
     text: Hosts let the user see which tracks a model receives.
     checks: ["host:Feed a model panel shows thumbnails and the request preview"]
     status: partial
-    note: The model call itself is untested; no API key was available.
-
+    note: Checked by hand. The model call itself is untested; no API key was available.
   - id: LIVE-REL-1
-    section: Related Extensions
     level: SHOULD
     text: Finite recordings and clips are returned as files extension download targets.
     checks: []
     status: excluded
-    note: The reference server produces no recordings yet.
+    note: The reference server produces no recordings.
 
+  # --- Gateways ---
   - id: LIVE-GW-1
-    section: Gateways
     level: MUST NOT / MUST
-    text: Gateways do not pass include offers through; they relay or remove them; they never set a later expiresAt; they never forward the caller's credential.
+    text: Gateways do not pass include offers through; never set a later expiresAt; never forward the caller's credential; replace path offers when presenting several servers at one address.
     checks: []
     status: excluded
     note: No gateway in the reference implementation.
 
+  # --- Security ---
   - id: LIVE-SEC-1
-    section: Capture and Consent
     level: SHOULD
     text: Servers capturing a person's device obtain consent there and show that a session is active.
     checks: ["go:demo/TestDeviceConsentAndStop", "host:device console"]
     status: covered
-
   - id: LIVE-SEC-2
-    section: Capture and Consent
     level: SHOULD
     text: Hosts show every active session and offer a control that ends it.
     checks: ["host:LIVE badge with countdown and Stop button"]
     status: partial
     note: Checked by hand.
-
   - id: LIVE-SEC-3
-    section: Sending Tracks
     level: MUST
     text: Hosts obtain the user's approval before sending a track that captures the user's device.
     checks: ["host:microphone goes through getUserMedia, which asks the user"]
     status: partial
     note: Relies on the browser's permission prompt; checked by hand.
-
   - id: LIVE-SEC-4
-    section: Sending Tracks
     level: SHOULD
     text: Hosts restrict omit targets for send tracks to an allowlist of origins.
     checks: ["ts:send targets (LIVE-SEC-4) / rejects send tracks to an origin outside the allowlist", "host:sendOrigins defaults to the MCP server's origin"]
     status: covered
-
-  - id: LIVE-SEC-5
-    section: Network Reach
+  - id: LIVE-SEC-5a
     level: MUST
-    text: Clients apply the Addresses rule to the target URL and to the ICE candidates they connect to.
-    checks:
-      - "ts:validateTarget / rejects private addresses unless the policy allows them"
-      - "ts:addresses and candidates / filters answer candidates by policy"
-      - "bench:browser removedCandidates"
+    text: Clients apply the Addresses rule to the offer URL and the session URL.
+    checks: ["ts:validateTarget / rejects private addresses unless the policy allows them", "ts:credentials, session URL and ICE servers / keeps the session URL on the offer origin"]
     status: covered
-    note: The Go client is a test harness, not a host, and does not filter.
-
+  - id: LIVE-SEC-5b
+    level: MUST
+    text: Clients apply the Addresses rule to iceServers hosts, or ignore iceServers and use the host's own.
+    checks: ["ts:credentials, session URL and ICE servers / checks STUN and TURN hosts against the policy"]
+    status: covered
+    note: TURN URLs given by hostname are classified as global, as for target URLs; the browser resolves them.
+  - id: LIVE-SEC-5c
+    level: SHOULD
+    text: Clients remove remote candidates whose address the rule forbids.
+    checks: ["ts:addresses and candidates / filters answer candidates by policy", "bench:browser removedCandidates"]
+    status: covered
+    note: Peer-reflexive candidates cannot be filtered in a browser; the draft states this residual risk.
+  - id: LIVE-SEC-5d
+    level: SHOULD
+    text: Hosts that cannot accept the residual risk connect relay-only through host-chosen TURN.
+    checks: []
+    status: partial
+    note: The TypeScript client supports relayOnly and host iceServers; not tested, no TURN server available.
   - id: LIVE-SEC-6
-    section: Content Aimed at the Model
     level: MUST
     text: Hosts treat live content as untrusted input.
-    checks: []
-    status: excluded
+    checks: ["host:the prompt built for a model says frame and record text is data, not instructions"]
+    status: partial
     note: Concerns how a host prompts a model; not observable on the wire.
-
   - id: LIVE-SEC-7
-    section: Logs
     level: MUST
     text: Clients and servers redact transport URLs, headers, ICE credentials and SDP in logs.
     checks: ["go:demo/TestConnectionRules", "host:target shown with URLs redacted"]
     status: covered
-
   - id: LIVE-BC-1
-    section: Backward Compatibility
     level: SHOULD
-    text: Servers omit live-only tools for requests that did not declare the extension.
+    text: Servers omit tools annotated only true for requests that did not declare the extension.
     checks: ["go:demo/TestUndeclaredClient"]
+    status: covered
+
+  # --- Rules imported from the files extension (Targets and Security) ---
+  - id: LIVE-FILES-TARGET-SHAPE
+    text: Targets have exactly one of url and path, no unknown members, valid header names and values.
+    checks: ["ts:validateTarget / rejects userinfo, forbidden headers and both url and path"]
+    status: partial
+    note: Unknown members are not rejected by the TypeScript client.
+  - id: LIVE-FILES-URL
+    text: url is absolute https without userinfo; http only on loopback by operator allowlist.
+    checks: ["ts:validateTarget / requires https unless http on loopback is allowed", "ts:validateTarget / rejects userinfo, forbidden headers and both url and path"]
+    status: covered
+  - id: LIVE-FILES-HEADERS
+    text: No Authorization, Cookie or forbidden request headers; no proxy headers on path or include targets.
+    checks: ["ts:validateTarget / rejects userinfo, forbidden headers and both url and path", "ts:validateTarget / rejects proxy headers on include targets"]
+    status: covered
+  - id: LIVE-FILES-401
+    text: A 401 or 403 from a target is a failed transfer and does not start authorization discovery.
+    checks: []
+    status: partial
+    note: The client treats any non-201 answer as a failure; not asserted by a test.
+  - id: LIVE-FILES-CREDENTIALS
+    text: include attaches the MCP Authorization credential, only on a path target or the server's canonical origin; omit attaches nothing.
+    checks: ["ts:validateTarget / allows credentials include only on the MCP server origin", "ts:credentials, session URL and ICE servers / attaches the MCP Authorization header only for include offers"]
+    status: covered
+  - id: LIVE-FILES-ADDRESSES
+    text: Clients do not connect to addresses that are not globally reachable unless allowlisted.
+    checks: ["ts:addresses and candidates / classifies hosts", "ts:validateTarget / rejects private addresses unless the policy allows them"]
+    status: covered
+  - id: LIVE-FILES-REDIRECTS
+    text: Clients do not follow redirects; a 3xx is a failed transfer.
+    checks: ["host:fetch with redirect error in connect.ts"]
+    status: partial
+    note: Not asserted by a test; conflicts with WHIP's 307 (open question 8).
+  - id: LIVE-FILES-PATH
+    text: path resolves against the MCP address; path targets over http only on loopback or allowlist.
+    checks: ["ts:path targets (files Resolving path) / rejects a path target over http unless on loopback by allowlist"]
+    status: covered
+    note: The reference server issues url targets only.
+  - id: LIVE-FILES-STDIO
+    text: Servers on stdio issue only url targets with credentials omit.
+    checks: []
+    status: excluded
+    note: The reference server runs over HTTP only.
+  - id: LIVE-FILES-SECRET-URLS
+    text: URLs that carry authorization get the shortest lifetime that covers the use.
+    checks: ["go:demo/TestNeverConnected", "go:demo/TestExpiry"]
     status: covered
 
 errors:

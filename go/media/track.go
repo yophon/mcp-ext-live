@@ -145,14 +145,14 @@ func (t *sampleTrack) WriteFrame(data []byte, duration time.Duration, captureTim
 	for _, b := range t.binds {
 		samples := uint32(duration.Seconds() * float64(b.clockRate))
 		pkts := b.packetizer.Packetize(data, samples)
-		if b.absID != 0 && abs == nil {
+		if b.absID != 0 && abs == nil && !captureTime.IsZero() {
 			abs, _ = rtp.NewAbsCaptureTimeExtension(captureTime).Marshal()
 		}
 		for _, p := range pkts {
 			if dropPacket(t.lossRate) {
 				continue
 			}
-			if b.absID != 0 {
+			if abs != nil {
 				if err := p.Header.SetExtension(b.absID, abs); err != nil {
 					return err
 				}

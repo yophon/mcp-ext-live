@@ -136,3 +136,68 @@ func TestConnectionRules(t *testing.T) {
 		t.Error("logs should still identify the session by its ID")
 	}
 }
+
+// LIVE-TOOL-1: tools that open live sessions say so, with their tracks.
+func TestToolAnnotation(t *testing.T) {
+	e := newEnv(t, nil)
+	cs := connectMCP(t, e.srv.URL+"/mcp", true)
+	tools, err := cs.ListTools(context.Background(), &mcp.ListToolsParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]*live.ToolMeta{}
+	for _, tool := range tools.Tools {
+		if tm, ok := live.ToolMetaFrom(tool); ok {
+			found[tool.Name] = tm
+		}
+	}
+	tm := found["open_audio_meter"]
+	if tm == nil || !tm.Only || len(tm.Tracks) != 2 || tm.Tracks[0].Direction != live.Send {
+		t.Fatalf("open_audio_meter annotation: %+v", tm)
+	}
+	if _, ok := found["snapshot_test_pattern"]; ok {
+		t.Error("snapshot tool should not be annotated")
+	}
+}
+
+// LIVE-LIFE-3: a session nobody connects to ends at the connect deadline.
+func TestNeverConnected(t *testing.T) {
+	e := newEnv(t, func(m *media.Manager) { m.ConnectDeadline = 300 * time.Millisecond })
+	res, err := callOpen(t, connectMCP(t, e.srv.URL+"/mcp", true), "open_test_pattern", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg := mustTarget(t, res)
+	waitFor(t, 3*time.Second, "session to end", func() bool { return status(t, e.mgr, tg.SessionID).State == media.StateEnded })
+	if r := status(t, e.mgr, tg.SessionID).EndReason; r != "never-connected" {
+		t.Errorf("end reason %q", r)
+	}
+}
+
+// LIVE-WHEP-5: a malformed offer gets 400 and does not end the session.
+func TestBadOfferKeepsSession(t *testing.T) {
+	requireFFmpeg(t)
+	e := newEnv(t, nil)
+	res, err := callOpen(t, connectMCP(t, e.srv.URL+"/mcp", true), "open_test_pattern", nil,
+		&live.LiveRequest{Tracks: []live.TrackRequest{{Kind: live.KindText}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg := mustTarget(t, res)
+	resp, err := http.Post(tg.Transports[0].URL, "application/sdp", strings.NewReader("not sdp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d", resp.StatusCode)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	sess, err := client.Connect(ctx, tg, client.Options{})
+	if err != nil {
+		t.Fatalf("retry after a bad offer: %v", err)
+	}
+	defer sess.Close()
+	waitFor(t, 10*time.Second, "records after retry", func() bool { return sess.Stats("log").Records > 0 })
+}

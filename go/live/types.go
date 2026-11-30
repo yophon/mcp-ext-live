@@ -109,6 +109,21 @@ type Target struct {
 	Transports []TransportOffer `json:"transports"`
 }
 
+// ToolMeta is the value a server puts in a tool definition's _meta under the
+// extension identifier, to say that the tool opens live sessions and with
+// which tracks. Only means the tool can do nothing useful without the
+// extension.
+type ToolMeta struct {
+	Tracks []ToolTrack `json:"tracks"`
+	Only   bool        `json:"only,omitempty"`
+}
+
+// ToolTrack is one track a tool may open.
+type ToolTrack struct {
+	Kind      Kind      `json:"kind"`
+	Direction Direction `json:"direction"`
+}
+
 // ResultMeta is the value a server puts in a CallToolResult's _meta under the
 // extension identifier.
 type ResultMeta struct {
