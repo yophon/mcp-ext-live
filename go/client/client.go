@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/pion/interceptor"
+	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
@@ -33,6 +34,8 @@ type TrackStats struct {
 	Bytes     int64
 	Records   int64
 	SeqGaps   int64
+	// SenderReports counts RTCP sender reports received for this track.
+	SenderReports int64
 	FirstAt   time.Time
 	LastAt    time.Time
 	latencies []time.Duration
@@ -69,6 +72,15 @@ type Session struct {
 	Closed chan struct{}
 	once   sync.Once
 	once2  sync.Once
+
+	closedChannels []string
+}
+
+// ClosedChannels lists extra data channels the server closed.
+func (s *Session) ClosedChannels() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.closedChannels...)
 }
 
 // Options configure Connect.
@@ -76,6 +88,9 @@ type Options struct {
 	HTTPClient *http.Client
 	// SendAudio, if set, is called to feed send audio tracks with Opus frames.
 	SendAudio func(ctx context.Context, write func(data []byte, d time.Duration) error) error
+	// ExtraDataChannels are opened in addition to the ones for the target's
+	// tracks, to test how a server treats channels it does not expect.
+	ExtraDataChannels []string
 }
 
 // Connect connects to the first transport offer of a target whose type this
@@ -192,8 +207,38 @@ func Connect(ctx context.Context, t live.Target, opts Options) (*Session, error)
 		}
 	}
 
+	for _, label := range opts.ExtraDataChannels {
+		dc, err := pc.CreateDataChannel(label, nil)
+		if err != nil {
+			return nil, err
+		}
+		l := label
+		dc.OnClose(func() {
+			s.mu.Lock()
+			s.closedChannels = append(s.closedChannels, l)
+			s.mu.Unlock()
+		})
+	}
+
 	pc.OnTrack(func(remote *webrtc.TrackRemote, recv *webrtc.RTPReceiver) {
 		id := remote.ID()
+		go func() {
+			for {
+				pkts, _, err := recv.ReadRTCP()
+				if err != nil {
+					return
+				}
+				for _, p := range pkts {
+					if _, ok := p.(*rtcp.SenderReport); ok {
+						s.mu.Lock()
+						if st := s.stats[id]; st != nil {
+							st.SenderReports++
+						}
+						s.mu.Unlock()
+					}
+				}
+			}
+		}()
 		var absID uint8
 		for _, ext := range recv.GetParameters().HeaderExtensions {
 			if ext.URI == absCaptureTimeURI {

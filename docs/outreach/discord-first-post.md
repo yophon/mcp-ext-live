@@ -1,0 +1,38 @@
+# Draft: first post in the File Uploads WG channel
+
+> Status: **draft, not sent.** Needs the owner's approval, and the repository has to be public first.
+> Channel: `#file-uploads-wg` on the MCP Discord. Language: English. Account: yophon.
+
+---
+
+Hi all. A scope question before anything else: **is live, unbounded content (a screen, a camera, a
+microphone, a log that keeps growing) something this group would want to cover, or should it be a
+separate extension?**
+
+Context: I have been prototyping a third-party extension, `io.github.yophon/live`, for exactly that.
+A tool returns a *live target* in its result `_meta`: the tracks the server granted (video, audio,
+text, data), an `expiresAt`, and a WHEP or WHIP URL. The client connects with WebRTC; nothing flows
+through JSON-RPC. It deliberately reuses the files extension's target rules (URL, `credentials`,
+Addresses, Redirects, Secret URLs, gateways) instead of inventing its own, and it points finite
+recordings at your download targets.
+
+Why not the files extension or `resources/stream`: both assume a known size and a whole-file
+integrity check, which a live stream does not have, and both are request and response over TCP.
+
+What exists:
+- Draft spec, 2 revisions: <link to specification/draft/live.md>
+- Reference server on the Go SDK + pion, a TypeScript client and a browser demo host on the TS SDK,
+  end-to-end tests mapped to every MUST/SHOULD: <link to repo>
+- Measurements (one machine, simulated network): at a 60 ms round trip a live session holds 30 fps
+  at ~1.1 Mbit/s, while polling a screenshot tool gets ~12 fps at ~5.4 Mbit/s. FFmpeg's WHIP muxer
+  can push into a session with nothing but the URL: <link to bench/README.md>
+
+Questions I could use input on:
+1. Scope, as above.
+2. Your Redirects rule forbids following any redirect, while WHIP allows a 307 for load balancing.
+   Would an exception for the WHIP/WHEP `POST` be acceptable, or should servers always return the
+   final URL?
+3. Your open question on download shape (`_meta` vs `resource_link`): I followed `_meta` for live
+   targets too. If the group moves, I would follow.
+
+Happy to give a 5-minute demo at a meeting if useful.

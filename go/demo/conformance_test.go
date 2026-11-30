@@ -1,0 +1,138 @@
+package demo
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yophon/mcp-ext-live/go/client"
+	"github.com/yophon/mcp-ext-live/go/live"
+	"github.com/yophon/mcp-ext-live/go/media"
+)
+
+// These tests cover normative statements not covered by demo_test.go. The
+// requirement IDs refer to conformance/requirements.yaml.
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// LIVE-CAP-3: receivers ignore settings fields they do not recognize.
+func TestUnknownSettingsFieldsIgnored(t *testing.T) {
+	e := newEnv(t, nil)
+	caps := &mcp.ClientCapabilities{}
+	caps.AddExtension(live.ExtensionID, map[string]any{"transports": []string{"whep"}, "futureField": map[string]any{"x": 1}})
+	c := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "0"}, &mcp.ClientOptions{Capabilities: caps})
+	cs, err := c.Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: e.srv.URL + "/mcp"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	res, err := callOpen(t, cs, "open_test_pattern", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustTarget(t, res)
+}
+
+// LIVE-REQ-3, LIVE-TGT-3, LIVE-TGT-1: granted reports the values actually used
+// (sizes rounded down to even numbers for the encoder), and the result
+// describes the session in content.
+func TestGrantedReportsActual(t *testing.T) {
+	e := newEnv(t, nil)
+	cs := connectMCP(t, e.srv.URL+"/mcp", true)
+	res, err := callOpen(t, cs, "open_test_pattern", nil, &live.LiveRequest{Tracks: []live.TrackRequest{
+		{Kind: live.KindVideo, MaxWidth: 641, MaxHeight: 361},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg := mustTarget(t, res)
+	if g := tg.Tracks[0].Granted; g["maxWidth"] != 640 || g["maxHeight"] != 360 {
+		t.Errorf("granted %v, want the even sizes actually used", g)
+	}
+	if strings.TrimSpace(textOf(res)) == "" {
+		t.Error("result content does not describe the session")
+	}
+	if o := tg.Transports[0]; len(o.Headers) != 0 || o.Credentials != "omit" {
+		t.Errorf("LIVE-OFFER-2: want a session URL with credentials omit and no headers, got %+v", o)
+	}
+}
+
+// LIVE-WHEP-2, LIVE-WHEP-3, LIVE-TIME-1, LIVE-LIFE-1, LIVE-SEC-5: a second
+// offer gets 409; an unexpected data channel is closed; sender reports
+// arrive; sources stop when the session ends; logs never contain the
+// session URL's secret.
+func TestConnectionRules(t *testing.T) {
+	requireFFmpeg(t)
+	logs := &syncBuffer{}
+	e := newEnv(t, func(m *media.Manager) {
+		m.Logger = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	})
+	cs := connectMCP(t, e.srv.URL+"/mcp", true)
+	res, err := callOpen(t, cs, "open_test_pattern", nil, &live.LiveRequest{Tracks: []live.TrackRequest{
+		{Kind: live.KindVideo, MaxFps: 15, MaxWidth: 320, MaxHeight: 180}, {Kind: live.KindText},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg := mustTarget(t, res)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	sess, err := client.Connect(ctx, tg, client.Options{ExtraDataChannels: []string{"not-a-track"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-sess.Connected
+
+	_, err = client.Connect(ctx, tg, client.Options{})
+	var he *client.HTTPError
+	if !errors.As(err, &he) || he.Status != http.StatusConflict {
+		t.Errorf("second offer: want 409, got %v", err)
+	}
+
+	waitFor(t, 10*time.Second, "sender reports and closed channel", func() bool {
+		return sess.Stats("pattern").SenderReports > 0 && len(sess.ClosedChannels()) > 0
+	})
+	if got := sess.ClosedChannels(); got[0] != "not-a-track" {
+		t.Errorf("closed channels %v", got)
+	}
+
+	if err := sess.Delete(ctx); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	before := status(t, e.mgr, tg.SessionID).Counters["pattern.frames"]
+	time.Sleep(700 * time.Millisecond)
+	if after := status(t, e.mgr, tg.SessionID).Counters["pattern.frames"]; after != before {
+		t.Errorf("source kept running after the session ended: %d -> %d frames", before, after)
+	}
+
+	secret := strings.Split(strings.TrimPrefix(tg.Transports[0].URL, e.srv.URL+"/live/"), "/")[1]
+	if strings.Contains(logs.String(), secret) || strings.Contains(logs.String(), "/live/") {
+		t.Error("logs contain the session URL or its secret")
+	}
+	if !strings.Contains(logs.String(), tg.SessionID) {
+		t.Error("logs should still identify the session by its ID")
+	}
+}

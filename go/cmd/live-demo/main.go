@@ -12,6 +12,7 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"time"
@@ -32,6 +33,7 @@ func main() {
 		ttl         = flag.Duration("ttl", 10*time.Minute, "default session lifetime")
 		maxSessions = flag.Int("max-sessions", 4, "open sessions allowed at once")
 		loss        = flag.Float64("loss", 0, "fraction of outgoing media packets to drop, to observe loss")
+		rtt         = flag.Duration("simulate-rtt", 0, "simulate a network round trip: delay MCP responses by it and outgoing media by half of it")
 		web         = flag.String("web", "", "directory of the built demo host to serve at /app/")
 		quiet       = flag.Bool("quiet", false, "log warnings only")
 	)
@@ -52,6 +54,7 @@ func main() {
 		m.Consent = media.ConsentMode(*consent)
 		m.MaxSessions = *maxSessions
 		m.LossRate = *loss
+		m.OneWayDelay = *rtt / 2
 		m.Logger = logger
 		m.InternalSecret = *secret
 		mux.Handle("/", m.Handler())
@@ -67,7 +70,23 @@ func main() {
 		srv := demo.NewServer(backend, *ttl, *maxSessions)
 		h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
 			&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, Logger: logger})
-		mux.Handle("/mcp", demo.CORS(h))
+		var handler http.Handler = h
+		if *rtt > 0 {
+			// Half the round trip before the request reaches the server, half
+			// before the response reaches the client.
+			handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				time.Sleep(*rtt / 2)
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, r)
+				time.Sleep(*rtt / 2)
+				for k, v := range rec.Header() {
+					w.Header()[k] = v
+				}
+				w.WriteHeader(rec.Code)
+				_, _ = w.Write(rec.Body.Bytes())
+			})
+		}
+		mux.Handle("/mcp", demo.CORS(handler))
 	}
 	if *web != "" {
 		mux.Handle("/app/", http.StripPrefix("/app/", http.FileServer(http.Dir(*web))))

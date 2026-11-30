@@ -1,11 +1,12 @@
 # Live Sessions Extension
 
 - **Identifier**: `io.github.yophon/live`
-- **Status**: Draft, third-party, not proposed as a SEP, not associated with a Working Group yet
+- **Status**: Draft v0.2, third-party, not proposed as a SEP, not associated with a Working Group yet
 - **Revision**: none (initial)
 
 > [!IMPORTANT]
-> This draft has no implementation yet. Every part of it may change.
+> Experimental. A reference implementation exists in this repository (see
+> [Reference Implementation](#reference-implementation)); every part of the draft may still change.
 
 ## Abstract
 
@@ -252,6 +253,8 @@ Servers:
 
 - **MUST** add a live target only to the result of a call whose request declared the extension.
 - **MUST** set `expiresAt`, and **MUST** end the session at that time.
+- **SHOULD** report in `granted` the values the session actually uses, which can be lower than
+  the ceilings, for example a width rounded down for the encoder.
 - **MUST NOT** list a target before its media endpoint accepts connections.
 - **MUST NOT** include a target in `content` or `structuredContent`.
 
@@ -265,6 +268,11 @@ the members a target may have are those of `TransportOffer`.
 A client picks one offer whose `type` it supports, normally the first. Clients **MUST** ignore offers
 whose `type` they do not recognize.
 
+Servers **SHOULD** authorize a connection by an unguessable, session-scoped URL with
+`credentials: "omit"`, rather than by `headers`. Generic WHIP and WHEP clients can use such a URL as
+it is, and the files extension does not allow an `Authorization` header in a target. The files
+extension's Secret URLs rule applies to these URLs.
+
 #### `whep`
 
 For sessions whose tracks all have `direction: "receive"`. The client follows
@@ -274,8 +282,15 @@ the target, applies the SDP answer, and ends the session with `DELETE` on the se
 
 - Media tracks are carried as WebRTC media. Servers **MUST** set each media stream track's `id`, or
   the SDP `msid` track identifier, to the `Track.id`.
-- Text and data tracks are carried on WebRTC data channels whose label is the `Track.id`, ordered and
-  reliable when `reliable` is `true`.
+- Text and data tracks are carried on WebRTC data channels whose label is the `Track.id`. The client
+  creates them before making its offer, one per text or data track: ordered and reliable when
+  `reliable` is `true`, unordered with no retransmissions otherwise. Servers **MUST** close a data
+  channel whose label names no text or data track of the session.
+- A session has one connection at a time. Servers **MUST** answer a second offer for a session that
+  already has a connection with `409 Conflict`, and an offer for a session that has ended with
+  `410 Gone`.
+- Clients that want to align tracks **SHOULD** offer the `abs-capture-time` header extension (see
+  [Timing](#timing)); browsers do not offer it unless asked to.
 
 #### `whip`
 
@@ -288,8 +303,14 @@ same session flow back on the same peer connection.
 Every item on every track has a capture time, so that a consumer can align tracks, for example to
 find which frame was on screen when a line of terminal output appeared.
 
-- For video and audio, servers **SHOULD** send the WebRTC absolute capture time RTP header extension,
-  and **MUST** send RTCP sender reports.
+- For video and audio, servers **MUST** send RTCP sender reports, and **SHOULD** send the
+  absolute capture time RTP header extension
+  (`http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time`) when the offer includes it.
+  The header extension carries the time the frame was captured, which a sender report cannot: a
+  sender report maps RTP time to the time of sending.
+- Because the client makes the offer, the extension is only available if the client offers it.
+  Browsers based on Chromium offer it after `RTCRtpTransceiver.setHeaderExtensionsToNegotiate()`
+  and expose it through `RTCRtpReceiver.getSynchronizationSources()` as `captureTimestamp`.
 - Text and data records are JSON objects, one per data channel message:
 
 ```typescript
@@ -314,7 +335,8 @@ A session ends when any of the following happens:
 - the transport fails and is not restored.
 
 Servers **MUST** release the session's resources when it ends, and **MUST** refuse new connections
-for an ended session. Because a later MCP request can reach any server instance, ending a session
+for an ended session with `410 Gone`. `DELETE` on the session URL ends the whole session, not only
+the connection. Because a later MCP request can reach any server instance, ending a session
 **MUST NOT** depend on the MCP connection that opened it.
 
 A tool that also lets a model end a session, for example `stop_watching`, is a tool-level design and
@@ -390,9 +412,18 @@ variant that returns a snapshot instead, for requests that did not declare the e
 
 ## Reference Implementation
 
-Planned: a TypeScript SDK branch with the capability, live request, and live target types and a WHEP
-client helper; a reference server; and a browser page that plays a session. A device server
-implementing this extension is planned in a separate project.
+In this repository:
+
+- **Server** ([`go/`](../../go)), on the Go MCP SDK and pion: protocol helpers, a media endpoint
+  with WHEP and WHIP, sessions with expiry and device consent, and a demo server with test pattern,
+  screen and audio meter tools.
+- **Clients**: a TypeScript library and browser demo host ([`ts/`](../../ts)) on the TypeScript MCP
+  SDK, and a headless Go client used by the tests and measurements.
+- **Tests** that exercise the normative statements, listed in
+  [`conformance/requirements.yaml`](../../conformance/requirements.yaml).
+- **Measurements** in [`bench/`](../../bench).
+
+No official SDK branch yet.
 
 ## Open Questions
 
@@ -402,8 +433,10 @@ implementing this extension is planned in a separate project.
    type can be added when the protocol and browser support settle.
 3. **WebSocket.** A transport for clients that cannot run WebRTC, carrying records and encoded media
    over one WebSocket, at the cost of head-of-line blocking.
-4. **Clock alignment.** Is the capture time extension plus sender reports enough for a consumer to
-   align video, audio and records within a few milliseconds?
+4. **Clock alignment.** Measured with the reference implementation: when the client offers the
+   capture time extension, the capture time a browser reports matched the frame's true capture time
+   with a median difference of 1 ms (see [`bench/`](../../bench)). Open: whether to require it, given
+   that browsers do not offer it by default.
 5. **Tasks.** Should a session be a Task, so that its lifecycle and cancellation follow the Tasks
    extension?
 6. **Quality changes mid-session.** A model may want more frames while something moves and fewer
@@ -414,7 +447,28 @@ implementing this extension is planned in a separate project.
    extension's Redirects rule, which this draft applies, forbids following any redirect. Either the
    rule needs an exception for the WHEP or WHIP `POST`, or servers must return the final URL.
 9. **Local networks.** A device server is often reached on a local network, which the Addresses rule
-   blocks unless an operator allows it. Local use may need a simpler, safe default.
+   blocks unless an operator allows it. Local use may need a simpler, safe default. Real machines
+   also expose addresses from virtual adapters, such as a proxy's address in `198.18.0.0/15`, which
+   the rule correctly removes.
+10. **Several connections.** A person and a model may want to watch the same session. This draft
+    allows one connection per session; a host can fan media out locally. Allowing several would
+    change what `DELETE` means.
+11. **Consent takes time.** A server that asks a person on the device before opening a session keeps
+    the tool call waiting, for up to a minute in the reference server. The Tasks extension may fit
+    this better than a long `tools/call`.
+12. **Trickle ICE.** The reference implementation gathers all candidates before sending the offer and
+    the answer, which adds about 150 ms to connecting. WHIP and WHEP allow trickling candidates with
+    `PATCH`.
+
+## Changes Since the Initial Draft
+
+- Data channels: the client creates them, one per text or data track.
+- One connection per session; `409` for a second offer and `410` for an ended session; `DELETE` ends
+  the session.
+- Capture time: servers send it when the client offers it; how browsers can offer it.
+- `granted` reports the values actually used.
+- Servers authorize connections by session URLs rather than headers.
+- Open questions updated with what the reference implementation found.
 
 ## Prior Art
 

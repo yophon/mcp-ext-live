@@ -23,3 +23,17 @@ export function targetsFromResult(result: { _meta?: Record<string, unknown> } | 
   const meta = result?._meta?.[EXTENSION_ID] as { sessions?: LiveTarget[] } | undefined;
   return Array.isArray(meta?.sessions) ? meta.sessions : [];
 }
+
+/** Revisions of the extension this client implements. Absent means the initial revision. */
+export const KNOWN_REVISIONS: (string | undefined)[] = [undefined];
+
+/**
+ * Whether a server's capabilities let this client use the extension: the
+ * server must advertise it (LIVE-CAP-2), with a revision this client knows
+ * (LIVE-CAP-1).
+ */
+export function supportsLive(capabilities: { extensions?: Record<string, unknown> } | undefined): boolean {
+  const s = capabilities?.extensions?.[EXTENSION_ID] as { revision?: string } | undefined;
+  if (!s || typeof s !== 'object') return false;
+  return KNOWN_REVISIONS.includes(s.revision);
+}

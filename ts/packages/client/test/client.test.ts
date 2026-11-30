@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   checkGrants, classifyHost, decodeBarcode, filterCandidates, liveRequestMeta, parseRecord,
-  SequenceTracker, targetsFromResult, validateTarget, EXTENSION_ID, type LiveTarget,
+  SequenceTracker, targetsFromResult, validateTarget, EXTENSION_ID, pickOffer, supportsLive, type LiveTarget,
 } from '../src/index.js';
 
 const NOW = Date.parse('2026-12-01T10:00:00Z');
@@ -143,5 +143,22 @@ describe('barcode', () => {
   });
   it('rejects a frame without a barcode', () => {
     expect(decodeBarcode({ width: 320, height: 180, data: new Uint8Array(320 * 180 * 4) })).toBeNull();
+  });
+});
+
+describe('capability and offer selection', () => {
+  it('uses the extension only if the server advertises a known revision (LIVE-CAP-1, LIVE-CAP-2)', () => {
+    expect(supportsLive(undefined)).toBe(false);
+    expect(supportsLive({ extensions: {} })).toBe(false);
+    expect(supportsLive({ extensions: { [EXTENSION_ID]: { transports: ['whep'] } } })).toBe(true);
+    expect(supportsLive({ extensions: { [EXTENSION_ID]: { transports: ['whep'], revision: 'r9' } } })).toBe(false);
+  });
+  it('ignores offers of unknown types (LIVE-OFFER-1)', () => {
+    const t = target({ transports: [
+      { type: 'moq', url: 'https://m.example.com/moq', credentials: 'omit' },
+      { type: 'whep', url: 'https://m.example.com/whep', credentials: 'omit' },
+    ] });
+    expect(pickOffer(t)?.type).toBe('whep');
+    expect(pickOffer(target({ transports: [{ type: 'moq', url: 'https://m.example.com/moq', credentials: 'omit' }] }))).toBeUndefined();
   });
 });

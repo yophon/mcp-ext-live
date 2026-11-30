@@ -25,6 +25,7 @@ type sampleTrack struct {
 	mime         string
 	newPayloader func() rtp.Payloader
 	lossRate     float64
+	delayed      chan delayedFrame
 
 	mu    sync.Mutex
 	binds map[string]*binding
@@ -102,6 +103,38 @@ func (t *sampleTrack) HasAbsCaptureTime() bool {
 		}
 	}
 	return false
+}
+
+type delayedFrame struct {
+	due         time.Time
+	data        []byte
+	duration    time.Duration
+	captureTime time.Time
+}
+
+// WriteFrameDelayed sends a frame after a one-way delay, preserving order, to
+// simulate network latency. A zero delay sends at once.
+func (t *sampleTrack) WriteFrameDelayed(data []byte, duration time.Duration, captureTime time.Time, delay time.Duration) error {
+	if delay <= 0 {
+		return t.WriteFrame(data, duration, captureTime)
+	}
+	t.mu.Lock()
+	if t.delayed == nil {
+		t.delayed = make(chan delayedFrame, 4096)
+		go func(ch chan delayedFrame) {
+			for f := range ch {
+				time.Sleep(time.Until(f.due))
+				_ = t.WriteFrame(f.data, f.duration, f.captureTime)
+			}
+		}(t.delayed)
+	}
+	ch := t.delayed
+	t.mu.Unlock()
+	select {
+	case ch <- delayedFrame{time.Now().Add(delay), data, duration, captureTime}:
+	default:
+	}
+	return nil
 }
 
 // WriteFrame packetizes one encoded frame and sends it on every binding.

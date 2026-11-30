@@ -1,6 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import {
-  checkGrants, connectLive, decodeBarcode, liveCapabilities, liveRequestMeta, serverSettingsFrom,
+  checkGrants, connectLive, decodeBarcode, liveCapabilities, liveRequestMeta, serverSettingsFrom, supportsLive,
   targetsFromResult, validateTarget, type LiveConnection, type LiveRequest, type LiveTarget, type TargetPolicy,
 } from '@yophon/mcp-ext-live-client';
 import { askClaude, buildContent, grabFrame, previewRequest, type Sample } from './model.js';
@@ -57,8 +57,9 @@ async function connect() {
   const sel = $<HTMLSelectElement>('tool');
   sel.innerHTML = '';
   for (const t of tools.filter((t) => t.name.startsWith('open_'))) sel.add(new Option(t.name, t.name));
-  if (params.get('tool')) sel.value = params.get('tool')!;
-  $<HTMLButtonElement>('open').disabled = sel.options.length === 0;
+  sel.value = params.get('tool') ?? (tools.some((t) => t.name === 'open_test_pattern') ? 'open_test_pattern' : sel.value);
+  // Do not use the extension with a server that did not advertise it.
+  $<HTMLButtonElement>('open').disabled = sel.options.length === 0 || !supportsLive(client.getServerCapabilities() as never);
   updateSendSource();
 }
 

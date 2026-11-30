@@ -36,10 +36,11 @@ func main() {
 		height   = flag.Int("height", 720, "video maxHeight to request")
 		snapshot = flag.Bool("snapshot", false, "poll snapshot_test_pattern instead of opening a live session")
 		asJSON   = flag.Bool("json", false, "print results as JSON")
+		onlyOpen = flag.Bool("open-only", false, "open the session, print the live target as JSON, and exit without connecting")
 	)
 	flag.Parse()
 	caps := &mcp.ClientCapabilities{}
-	caps.AddExtension(live.ExtensionID, map[string]any{"transports": []string{live.TransportWHEP, live.TransportWHIP}})
+	caps.AddExtension(live.ExtensionID, map[string]any{"transports": []string{live.TransportWHEP, live.TransportWHIP}, "directions": []string{"receive", "send"}})
 	c := mcp.NewClient(&mcp.Implementation{Name: "live-watch", Version: "0.1.0"}, &mcp.ClientOptions{Capabilities: caps})
 	ctx := context.Background()
 	cs, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: *server}, nil)
@@ -48,6 +49,18 @@ func main() {
 	}
 	defer cs.Close()
 
+	if *onlyOpen {
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: *tool})
+		if err != nil {
+			log.Fatal(err)
+		}
+		targets, _ := live.TargetsFrom(res)
+		if res.IsError || len(targets) == 0 {
+			log.Fatalf("no live target: %v", res.Content)
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(targets[0])
+		return
+	}
 	var result map[string]any
 	if *snapshot {
 		result = pollSnapshots(ctx, cs, *seconds, *width, *height)

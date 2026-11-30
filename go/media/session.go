@@ -155,7 +155,10 @@ type Manager struct {
 	// LossRate drops this fraction of outgoing media packets, to observe
 	// behavior under loss. Zero in normal use.
 	LossRate float64
-	Logger   *slog.Logger
+	// OneWayDelay holds outgoing media back by this long, to simulate a
+	// network path. Zero in normal use.
+	OneWayDelay time.Duration
+	Logger      *slog.Logger
 	// InternalSecret, if set, enables the /internal API for RemoteBackend.
 	InternalSecret string
 
@@ -587,7 +590,7 @@ func (m *Manager) startSources(s *Session, media map[string]*sampleTrack) {
 				return
 			}
 			tr.lossRate = m.LossRate
-			if err := tr.WriteFrame(f.Data, f.Duration, f.CaptureTime); err == nil {
+			if err := tr.WriteFrameDelayed(f.Data, f.Duration, f.CaptureTime, m.OneWayDelay); err == nil {
 				stats.Frames.Add(1)
 			}
 		}

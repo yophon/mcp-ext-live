@@ -92,7 +92,7 @@ func drawLabel(img *image.RGBA, text string, x0, y0, height int) {
 	small := image.NewRGBA(image.Rect(0, 0, 7*len(text), 13))
 	d := font.Drawer{Dst: small, Src: image.White, Face: face, Dot: fixed.P(0, 11)}
 	d.DrawString(text)
-	scale := height * 3 / 4 / 13
+	scale := min(height*3/4/13, (img.Rect.Dx()-x0)/(7*len(text)+1))
 	if scale < 1 {
 		scale = 1
 	}
