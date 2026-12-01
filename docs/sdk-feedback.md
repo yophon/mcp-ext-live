@@ -12,9 +12,13 @@ These are observations from one implementer, not bug reports yet.
    cannot do it from the tool. The workaround here: in the `createMcpHandler` factory, inspect the
    parsed request and return a minimal server whose low-level `tools/call` handler throws
    `MissingRequiredClientCapabilityError`. Letting `ProtocolError`s with `-32021` (or any
-   `ProtocolError`) pass through, as the Go SDK does, would remove the need. A three-line patch that
-   does this for `-32021`, with tests, is in [`sdk-patches/`](../sdk-patches); the server package's
-   full suite still passes with it.
+   `ProtocolError`) pass through, as the Go SDK does, would remove the need. **Already being fixed
+   upstream:** [PR #3202](https://github.com/modelcontextprotocol/typescript-sdk/pull/3202), open
+   since 2026-11-18, passes `-32021` through on 2026-07-28 requests only, with HTTP 400, docs and e2e
+   tests. Once it is merged, the workaround here can go. The broader question, whether any tool
+   error can become a protocol-level server error, is
+   [issue #2656](https://github.com/modelcontextprotocol/typescript-sdk/issues/2656) (open, needs
+   design).
 2. **No per-request hook for `tools/list`.** Extensions that hide tools from clients that did not
    declare them (as the files extension and this one recommend) need to see the request's client
    capabilities when listing. The workaround: build the server per request and register those tools

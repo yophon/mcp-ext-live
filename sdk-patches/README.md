@@ -10,13 +10,16 @@ commit is on the branch
 where the repository's pre-push checks (build, typecheck and lint of every package) passed. No pull
 request has been opened.
 
-- `tools/call` returns a `MissingRequiredClientCapabilityError` thrown by a tool as the `-32021`
-  protocol error, as the 2026-07-28 spec defines, instead of an `isError` result. The Go SDK already
-  behaves this way. Other tool errors are still wrapped.
 - `@modelcontextprotocol/server/ext/live`: the server side of this extension inside the SDK, shaped
-  like `ext/skills`.
-- Tests: `test/server/toolMissingCapability.test.ts` and `test/ext/live/live.test.ts`; the server
-  package's full suite passes (59 files, 730 tests) after a build.
+  like `ext/skills`. Tests: `test/ext/live/live.test.ts`.
+- `tools/call` returns a `MissingRequiredClientCapabilityError` thrown by a tool as the `-32021`
+  protocol error. **Superseded:** the SDK's own
+  [PR #3202](https://github.com/modelcontextprotocol/typescript-sdk/pull/3202) (open since
+  2026-11-18, by an organization member) fixes this properly. This patch's version is weaker: it
+  does not check the protocol revision, so it also changes the behavior on 2025-11-25, which has no
+  `-32021`, and it does not cover the HTTP 400 status or the docs. Use #3202 once it is merged.
+
+The server package's full suite passed with the patch (59 files, 730 tests).
 
 To try it:
 
