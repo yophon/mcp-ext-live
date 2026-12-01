@@ -1,10 +1,14 @@
 # Patches to the official SDKs
 
-Local experiments, not proposed upstream. Each patch applies to the commit named in it.
+Experiments, not proposed upstream. Each patch applies to the commit named in it.
 
 ## typescript-sdk
 
-`typescript-sdk/0001-*.patch`, on `modelcontextprotocol/typescript-sdk` main at `5ee54ee`:
+`typescript-sdk/0001-*.patch`, on `modelcontextprotocol/typescript-sdk` main at `5ee54ee`. The same
+commit is on the branch
+[`yophon/typescript-sdk@ext-live-experimental`](https://github.com/yophon/typescript-sdk/tree/ext-live-experimental),
+where the repository's pre-push checks (build, typecheck and lint of every package) passed. No pull
+request has been opened.
 
 - `tools/call` returns a `MissingRequiredClientCapabilityError` thrown by a tool as the `-32021`
   protocol error, as the 2026-07-28 spec defines, instead of an `isError` result. The Go SDK already

@@ -100,7 +100,7 @@ host chose, relayed candidates only. `dev-turn` is a loopback TURN server for tr
 | [bench/](bench) | Measurements: live sessions against snapshot polling, loss, alignment, interop |
 | [docs/threat-model.md](docs/threat-model.md) | Threats and mitigations |
 | [docs/sdk-feedback.md](docs/sdk-feedback.md) | What came up on the official SDKs |
-| [sdk-patches/](sdk-patches) | A local patch that puts the server side inside the TypeScript SDK (not proposed upstream) |
+| [sdk-patches/](sdk-patches) | The server side inside the TypeScript SDK, as a patch and as the branch [yophon/typescript-sdk@ext-live-experimental](https://github.com/yophon/typescript-sdk/tree/ext-live-experimental) (not proposed upstream) |
 | [docs/notes.zh.md](docs/notes.zh.md), [docs/roadmap.zh.md](docs/roadmap.zh.md) | Background, decisions and roadmap (Chinese) |
 
 ## Tests

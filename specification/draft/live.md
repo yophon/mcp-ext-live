@@ -510,9 +510,10 @@ In this repository:
   [`conformance/requirements.yaml`](../../conformance/requirements.yaml).
 - **Measurements** in [`bench/`](../../bench).
 
-These are packages next to the SDKs. A local patch to the TypeScript SDK
-([`sdk-patches/`](../../sdk-patches)) also puts the server side inside the SDK as `ext/live`, next to
-`ext/skills`; it is not proposed upstream. Implementing on both SDKs surfaced
+These are packages next to the SDKs. A branch of the TypeScript SDK,
+[`yophon/typescript-sdk@ext-live-experimental`](https://github.com/yophon/typescript-sdk/tree/ext-live-experimental)
+(also as a patch in [`sdk-patches/`](../../sdk-patches)), puts the server side inside the SDK as
+`ext/live`, next to `ext/skills`; it is not proposed upstream. Implementing on both SDKs surfaced
 limitations recorded in [`docs/sdk-feedback.md`](../../docs/sdk-feedback.md).
 
 ## Open Questions

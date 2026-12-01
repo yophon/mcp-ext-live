@@ -46,7 +46,7 @@
 - 两个官方 SDK 上踩到的限制写在 docs/sdk-feedback.md，以后可以反馈给 SDK 维护者；
 - 本机 TURN 服务器（cmd/dev-turn）验证了"只走中继"模式：浏览器选中的是中继候选，不开这个模式时浏览器用的是页面没法过滤的对端反射候选；
 - 录了 19 秒的演示视频（docs/media/demo.webm，`npm run record-demo` 可重录），不涉及模型调用；
-- 在官方 TS SDK 的本地克隆（typescript-sdk，分支 ext-live-experimental）里做了"SDK 内的实现"：照 ext/skills 加了 `ext/live`，顺带修了 SDK 把工具抛的 -32021 吞成 isError 的问题（三行，Go SDK 本来就对）；服务端包全部 730 个测试通过。没有推送，补丁存在 sdk-patches/。
+- 在官方 TS SDK 的本地克隆（typescript-sdk，分支 ext-live-experimental）里做了"SDK 内的实现"：照 ext/skills 加了 `ext/live`，顺带修了 SDK 把工具抛的 -32021 吞成 isError 的问题（三行，Go SDK 本来就对）；服务端包全部 730 个测试通过。经用户同意，已推到公开复刻 yophon/typescript-sdk 的 ext-live-experimental 分支（推送前仓库自己的构建、类型检查、lint 全部通过），没有提 PR；补丁也存在 sdk-patches/。
 
 **还没做的**：
 - 需要 key：对真实 Claude 和 Gemini Live 接口的调用，以及"模型实时看画面"的演示视频；
