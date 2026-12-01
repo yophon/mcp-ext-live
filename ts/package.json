@@ -13,7 +13,8 @@
     "bench:browser": "node scripts/browser-bench.mjs",
     "demo": "node scripts/demo.mjs",
     "ts-server": "node scripts/ts-server.mjs",
-    "record-demo": "node scripts/record-demo.mjs"
+    "record-demo": "node scripts/record-demo.mjs",
+    "test:e2e": "node --test e2e/browser.e2e.mjs"
   },
   "devDependencies": {
     "playwright-core": "1.65.1",

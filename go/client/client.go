@@ -95,6 +95,11 @@ type Options struct {
 	OnRTP func(trackID string, kind webrtc.RTPCodecType, pkt *rtp.Packet)
 	// OnRecord, if set, receives every record of every receive text or data track.
 	OnRecord func(trackID string, ts int64, data json.RawMessage)
+	// ICEServers, if set, replaces the offer's iceServers with servers the
+	// host chose (Network Reach).
+	ICEServers []webrtc.ICEServer
+	// RelayOnly uses relayed candidates only.
+	RelayOnly bool
 }
 
 // Connect connects to the first transport offer of a target whose type this
@@ -139,7 +144,14 @@ func Connect(ctx context.Context, t live.Target, opts Options) (*Session, error)
 	for _, s := range offer.ICEServers {
 		ice = append(ice, webrtc.ICEServer{URLs: s.URLs, Username: s.Username, Credential: s.Credential})
 	}
-	pc, err := api.NewPeerConnection(webrtc.Configuration{ICEServers: ice})
+	if opts.ICEServers != nil {
+		ice = opts.ICEServers
+	}
+	cfg := webrtc.Configuration{ICEServers: ice}
+	if opts.RelayOnly {
+		cfg.ICETransportPolicy = webrtc.ICETransportPolicyRelay
+	}
+	pc, err := api.NewPeerConnection(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -406,6 +418,25 @@ func (s *Session) Delete(ctx context.Context) error {
 		return fmt.Errorf("DELETE: %s", resp.Status)
 	}
 	return nil
+}
+
+// SelectedCandidateTypes returns the local and remote candidate types of the
+// nominated, succeeded candidate pair, such as "relay" and "host".
+func (s *Session) SelectedCandidateTypes() (local, remote string) {
+	stats := s.pc.GetStats()
+	for _, st := range stats {
+		pair, ok := st.(webrtc.ICECandidatePairStats)
+		if !ok || !pair.Nominated || pair.State != webrtc.StatsICECandidatePairStateSucceeded {
+			continue
+		}
+		if l, ok := stats[pair.LocalCandidateID].(webrtc.ICECandidateStats); ok {
+			local = l.CandidateType.String()
+		}
+		if r, ok := stats[pair.RemoteCandidateID].(webrtc.ICECandidateStats); ok {
+			remote = r.CandidateType.String()
+		}
+	}
+	return local, remote
 }
 
 // Close closes the peer connection without telling the server.

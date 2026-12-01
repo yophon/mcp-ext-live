@@ -7,6 +7,7 @@
 # Test references:
 #   go:<package>/<TestName>   -> go test ./<package> -run <TestName>
 #   ts:<describe> / <it>      -> cd ts && npm test
+#   e2e:<test name>           -> cd ts && npm run test:e2e (headless browser)
 #   bench:<name>              -> measured by hand, see bench/README.md
 #   host:<what>               -> behavior of the demo host, checked by hand
 #
@@ -35,9 +36,9 @@ requirements:
   - id: LIVE-CAP-4
     level: MUST
     text: Clients declare the extension on every request that may need it, including tools/list.
-    checks: ["host:the MCP client sends its capabilities on every request in the 2026-07-28 era"]
-    status: partial
-    note: Done by the SDK's per-request capability envelope; not asserted by a test.
+    checks: ["ts:interop: TS MCP server, Go media endpoint / opens a session on the Go media endpoint for the TS client", "go:demo/TestCeilingsAndTarget"]
+    status: covered
+    note: Both official clients send the declaration in the per-request envelope; a missing one would get -32021, which the tests would see.
   - id: LIVE-CAP-5
     level: MUST NOT
     text: Servers do not grant kinds or directions the client did not declare, nor offer transports it did not list.
@@ -115,22 +116,22 @@ requirements:
   - id: LIVE-OFFER-4
     level: MUST NOT
     text: Clients never send cookies or other ambient credentials; include means the MCP Authorization header only, on POST, PATCH and DELETE.
-    checks: ["ts:credentials, session URL and ICE servers / attaches the MCP Authorization header only for include offers"]
+    checks: ["ts:credentials, session URL and ICE servers / attaches the MCP Authorization header only for include offers", "ts:connectLive requests / posts the offer without ambient credentials and never follows redirects", "ts:connectLive requests / attaches the MCP Authorization header on include offers, to POST and DELETE"]
     status: covered
-    note: The browser client always uses fetch credentials "omit". Fixed in v0.3 after a review found the v0.2 client sent cookies.
+    note: Fixed in v0.3 after a review found the v0.2 client sent cookies.
   - id: LIVE-OFFER-5
     level: MUST
     text: Clients resolve the session URL against the offer URL and reject it if its origin differs.
-    checks: ["ts:credentials, session URL and ICE servers / keeps the session URL on the offer origin"]
+    checks: ["ts:credentials, session URL and ICE servers / keeps the session URL on the offer origin", "ts:connectLive requests / rejects a session URL on another origin"]
     status: covered
 
   # --- whep / whip ---
   - id: LIVE-WHEP-1
     level: MUST
     text: Servers set the SDP msid track identifier to the Track.id; clients map media by the mid of the transceiver they created.
-    checks: ["go:demo/TestWatchAndDelete", "bench:browser mappedBy"]
+    checks: ["go:demo/TestWatchAndDelete", "e2e:plays a session: frames, records in order, mapping by mid, capture time aligned"]
     status: covered
-    note: The Go client maps by msid (tested); the browser client maps by mid (measured; browsers do not expose msid as the track id).
+    note: The Go client maps by msid; the browser client maps by mid (browsers do not expose msid as the track id).
   - id: LIVE-WHEP-2
     level: MUST
     text: Servers close a data channel whose label names no text or data track.
@@ -144,9 +145,9 @@ requirements:
   - id: LIVE-WHEP-4
     level: SHOULD
     text: Clients that want to align tracks offer the abs-capture-time header extension.
-    checks: ["bench:Track alignment"]
-    status: partial
-    note: The TypeScript client turns it on; verified in a headless browser, not in an automated test.
+    checks: ["e2e:plays a session: frames, records in order, mapping by mid, capture time aligned"]
+    status: covered
+    note: Asserts the extension is negotiated and the capture time the browser reports is within 5 ms of the frame's barcode.
   - id: LIVE-WHEP-5
     level: (behavior)
     text: A malformed offer gets 400 and does not end the session.
@@ -162,9 +163,8 @@ requirements:
   - id: LIVE-TIME-2
     level: SHOULD / MUST NOT
     text: Servers send the capture time extension when offered and the time is known, and never put another time in it.
-    checks: ["go:demo/TestWatchAndDelete", "go:media/TestPatternCaptureTimes"]
-    status: partial
-    note: The screen source sends no extension (its capture time is unknown); not asserted by a test.
+    checks: ["go:demo/TestWatchAndDelete", "go:media/TestPatternCaptureTimes", "go:media/TestCaptureTimeExtensionOnlyWhenKnown"]
+    status: covered
   - id: LIVE-TIME-3
     level: MUST
     text: Receivers treat ts as the sender's clock.
@@ -193,9 +193,9 @@ requirements:
   - id: LIVE-HOST-1
     level: SHOULD
     text: Hosts let the user see which tracks a model receives.
-    checks: ["host:Feed a model panel shows thumbnails and the request preview"]
-    status: partial
-    note: Checked by hand. The model call itself is untested; no API key was available.
+    checks: ["e2e:shows the active session, stops it, and prepares frames for a model"]
+    status: covered
+    note: The panel shows the frames and the request; the request shape is also checked against a local stand-in for the Messages API (ts/apps/demo-host/test). No call to the real API.
   - id: LIVE-REL-1
     level: SHOULD
     text: Finite recordings and clips are returned as files extension download targets.
@@ -220,9 +220,8 @@ requirements:
   - id: LIVE-SEC-2
     level: SHOULD
     text: Hosts show every active session and offer a control that ends it.
-    checks: ["host:LIVE badge with countdown and Stop button"]
-    status: partial
-    note: Checked by hand.
+    checks: ["e2e:shows the active session, stops it, and prepares frames for a model"]
+    status: covered
   - id: LIVE-SEC-3
     level: MUST
     text: Hosts obtain the user's approval before sending a track that captures the user's device.
@@ -242,7 +241,7 @@ requirements:
   - id: LIVE-SEC-5b
     level: MUST
     text: Clients apply the Addresses rule to iceServers hosts, or ignore iceServers and use the host's own.
-    checks: ["ts:credentials, session URL and ICE servers / checks STUN and TURN hosts against the policy"]
+    checks: ["ts:credentials, session URL and ICE servers / checks STUN and TURN hosts against the policy", "go:demo/TestRelayOnly"]
     status: covered
     note: TURN URLs given by hostname are classified as global, as for target URLs; the browser resolves them.
   - id: LIVE-SEC-5c
@@ -254,15 +253,14 @@ requirements:
   - id: LIVE-SEC-5d
     level: SHOULD
     text: Hosts that cannot accept the residual risk connect relay-only through host-chosen TURN.
-    checks: ["bench:Relay-only connections"]
-    status: partial
-    note: Verified in a headless browser against a loopback TURN server (cmd/dev-turn); not an automated test.
+    checks: ["go:demo/TestRelayOnly", "e2e:connects relay-only through a host-chosen TURN server"]
+    status: covered
   - id: LIVE-SEC-6
     level: MUST
     text: Hosts treat live content as untrusted input.
-    checks: ["host:the prompt built for a model says frame and record text is data, not instructions"]
+    checks: ["e2e:shows the active session, stops it, and prepares frames for a model", "ts:buildContent / interleaves one text block and one image per frame, oldest first, then the question"]
     status: partial
-    note: Concerns how a host prompts a model; not observable on the wire.
+    note: The demo host's prompt says frame and record text is data, not instructions; whether a model follows that cannot be tested without one.
   - id: LIVE-SEC-7
     level: MUST
     text: Clients and servers redact transport URLs, headers, ICE credentials and SDP in logs.
@@ -277,9 +275,8 @@ requirements:
   # --- Rules imported from the files extension (Targets and Security) ---
   - id: LIVE-FILES-TARGET-SHAPE
     text: Targets have exactly one of url and path, no unknown members, valid header names and values.
-    checks: ["ts:validateTarget / rejects userinfo, forbidden headers and both url and path"]
-    status: partial
-    note: Unknown members are not rejected by the TypeScript client.
+    checks: ["ts:validateTarget / rejects userinfo, forbidden headers and both url and path", "ts:target shape (files Targets rule 1) / rejects unknown members of a target and of an offer"]
+    status: covered
   - id: LIVE-FILES-URL
     text: url is absolute https without userinfo; http only on loopback by operator allowlist.
     checks: ["ts:validateTarget / requires https unless http on loopback is allowed", "ts:validateTarget / rejects userinfo, forbidden headers and both url and path"]
@@ -290,9 +287,8 @@ requirements:
     status: covered
   - id: LIVE-FILES-401
     text: A 401 or 403 from a target is a failed transfer and does not start authorization discovery.
-    checks: []
-    status: partial
-    note: The client treats any non-201 answer as a failure; not asserted by a test.
+    checks: ["ts:connectLive requests / treats 401 as a failed connection, without retrying or starting authorization"]
+    status: covered
   - id: LIVE-FILES-CREDENTIALS
     text: include attaches the MCP Authorization credential, only on a path target or the server's canonical origin; omit attaches nothing.
     checks: ["ts:validateTarget / allows credentials include only on the MCP server origin", "ts:credentials, session URL and ICE servers / attaches the MCP Authorization header only for include offers"]
@@ -303,9 +299,9 @@ requirements:
     status: covered
   - id: LIVE-FILES-REDIRECTS
     text: Clients do not follow redirects; a 3xx is a failed transfer.
-    checks: ["host:fetch with redirect error in connect.ts"]
-    status: partial
-    note: Not asserted by a test; conflicts with WHIP's 307 (open question 8).
+    checks: ["ts:connectLive requests / posts the offer without ambient credentials and never follows redirects"]
+    status: covered
+    note: Asserts the client asks fetch not to follow redirects; conflicts with WHIP's 307 (open question 8).
   - id: LIVE-FILES-PATH
     text: path resolves against the MCP address; path targets over http only on loopback or allowlist.
     checks: ["ts:path targets (files Resolving path) / rejects a path target over http unless on loopback by allowlist"]

@@ -27,6 +27,8 @@ const FORBIDDEN_HEADERS = new Set([
 ]);
 const PROXY_HEADERS = new Set(['forwarded', 'x-original-url', 'x-rewrite-url', 'x-http-method-override', 'x-http-method', 'x-method-override']);
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const TARGET_MEMBERS = new Set(['sessionId', 'expiresAt', 'tracks', 'transports', '_meta']);
+const OFFER_MEMBERS = new Set(['type', 'url', 'path', 'headers', 'credentials', 'iceServers', '_meta']);
 const PATH = /^(\/[A-Za-z0-9\-_~.]+)+$/;
 
 /**
@@ -53,8 +55,10 @@ export function validateTarget(t: LiveTarget, policy: TargetPolicy = {}): string
     if (typeof tr.reliable !== 'boolean') errs.push(`track ${tr.id}: reliable must be a boolean`);
   }
   if (!Array.isArray(t.transports) || t.transports.length === 0) errs.push('no transport offers');
+  for (const k of Object.keys(t)) if (!TARGET_MEMBERS.has(k)) errs.push(`unknown target member ${k}`);
   t.transports?.forEach((o, i) => {
     const where = `transport ${i} (${o.type})`;
+    for (const k of Object.keys(o)) if (!OFFER_MEMBERS.has(k)) errs.push(`${where}: unknown member ${k}`);
     if ((o.url == null) === (o.path == null)) errs.push(`${where}: needs exactly one of url and path`);
     if (o.credentials !== 'omit' && o.credentials !== 'include') errs.push(`${where}: credentials must be omit or include`);
     for (const [name, value] of Object.entries(o.headers ?? {})) {

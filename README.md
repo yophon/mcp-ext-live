@@ -108,6 +108,7 @@ host chose, relayed candidates only. `dev-turn` is a loopback TURN server for tr
 ```sh
 cd go && go test ./...      # end to end over MCP and WebRTC, and the model bridge; needs FFmpeg
 cd ts && npm test           # client and server packages, demo host; interop tests need the Go binaries in bin/
+cd ts && npm run test:e2e   # the demo host in headless Edge against the Go and TypeScript servers and a TURN server
 ```
 
 ## License

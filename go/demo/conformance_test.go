@@ -5,13 +5,17 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pion/turn/v4"
+	"github.com/pion/webrtc/v4"
 	"github.com/yophon/mcp-ext-live/go/client"
 	"github.com/yophon/mcp-ext-live/go/live"
 	"github.com/yophon/mcp-ext-live/go/media"
@@ -200,4 +204,57 @@ func TestBadOfferKeepsSession(t *testing.T) {
 	}
 	defer sess.Close()
 	waitFor(t, 10*time.Second, "records after retry", func() bool { return sess.Stats("log").Records > 0 })
+}
+
+// LIVE-SEC-5b, LIVE-SEC-5d: a host-chosen TURN server replaces the offer's ICE
+// servers, and with relay-only the media flows through the relay.
+func TestRelayOnly(t *testing.T) {
+	requireFFmpeg(t)
+	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const realm, user, pass = "test", "live", "secret"
+	var allocations atomic.Int64
+	turnSrv, err := turn.NewServer(turn.ServerConfig{
+		Realm: realm,
+		AuthHandler: func(u, _ string, _ net.Addr) ([]byte, bool) {
+			allocations.Add(1)
+			return turn.GenerateAuthKey(user, realm, pass), u == user
+		},
+		PacketConnConfigs: []turn.PacketConnConfig{{
+			PacketConn:            conn,
+			RelayAddressGenerator: &turn.RelayAddressGeneratorStatic{RelayAddress: net.ParseIP("127.0.0.1"), Address: "127.0.0.1"},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer turnSrv.Close()
+
+	e := newEnv(t, nil)
+	res, err := callOpen(t, connectMCP(t, e.srv.URL+"/mcp", true), "open_test_pattern", nil, &live.LiveRequest{Tracks: []live.TrackRequest{
+		{Kind: live.KindVideo, MaxFps: 15, MaxWidth: 320, MaxHeight: 180}, {Kind: live.KindText},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg := mustTarget(t, res)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	sess, err := client.Connect(ctx, tg, client.Options{
+		ICEServers: []webrtc.ICEServer{{URLs: []string{"turn:" + conn.LocalAddr().String()}, Username: user, Credential: pass}},
+		RelayOnly:  true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	waitFor(t, 15*time.Second, "frames through the relay", func() bool { return sess.Stats("pattern").Frames >= 10 })
+	if local, _ := sess.SelectedCandidateTypes(); local != "relay" {
+		t.Errorf("selected local candidate %q, want relay", local)
+	}
+	if allocations.Load() == 0 {
+		t.Error("the TURN server saw no requests")
+	}
 }
