@@ -118,7 +118,7 @@ requirements:
     text: Clients never send cookies or other ambient credentials; include means the MCP Authorization header only, on POST, PATCH and DELETE.
     checks: ["ts:credentials, session URL and ICE servers / attaches the MCP Authorization header only for include offers", "ts:connectLive requests / posts the offer without ambient credentials and never follows redirects", "ts:connectLive requests / attaches the MCP Authorization header on include offers, to POST and DELETE"]
     status: covered
-    note: Fixed in v0.3 after a review found the v0.2 client sent cookies.
+    note: Fixed in v0.3; the v0.2 client sent cookies.
   - id: LIVE-OFFER-5
     level: MUST
     text: Clients resolve the session URL against the offer URL and reject it if its origin differs.

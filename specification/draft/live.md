@@ -558,8 +558,6 @@ limitations recorded in [`docs/sdk-feedback.md`](../../docs/sdk-feedback.md).
 
 ## Changes in v0.3
 
-After a review of v0.2 written from a working group member's point of view:
-
 - Alternatives considered.
 - Tool annotation in `_meta`, used for backward compatibility instead of tool names.
 - Network reach rewritten for WebRTC: ICE servers, the session URL, peer-reflexive candidates, and
